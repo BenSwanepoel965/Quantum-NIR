@@ -1,0 +1,45 @@
+dataset:
+  name: htru2
+  type: real
+  task: binary_classification
+  n_features: 8
+  n_classes: 2
+
+source:
+  raw_path: data/raw/htru2/HTRU_2.csv
+  delimiter: ","
+  has_header: false
+
+features:
+  names:
+    - mean_integrated_profile
+    - std_integrated_profile
+    - excess_kurtosis_integrated_profile
+    - skewness_integrated_profile
+    - mean_dm_snr_curve
+    - std_dm_snr_curve
+    - excess_kurtosis_dm_snr_curve
+    - skewness_dm_snr_curve
+
+target:
+  name: class
+  values:
+    negative: 0
+    positive: 1
+
+preprocessing:
+  scaler: standard
+  feature_selection: none
+  dimensionality_reduction: none
+
+split:
+  train_size: 0.60
+  val_size: 0.20
+  test_size: 0.20
+  split_seed: 42
+  stratify: true
+
+output:
+  save_processed_data: true
+  save_split_indices: true
+  save_metadata: true

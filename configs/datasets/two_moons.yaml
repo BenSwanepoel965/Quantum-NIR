@@ -1,0 +1,29 @@
+dataset:
+  name: two_moons
+  type: synthetic
+  task: binary_classification
+  n_features: 2
+  n_classes: 2
+
+generation:
+  n_samples: 200
+  feature_noise: 0.15
+  generation_seed: 42
+  shuffle: true
+
+split:
+  train_size: 0.60
+  val_size: 0.20
+  test_size: 0.20
+  split_seed: 42
+  stratify: true
+
+preprocessing:
+  scaler: standard
+  feature_selection: none
+  dimensionality_reduction: none
+
+output:
+  save_processed_data: true
+  save_split_indices: true
+  save_metadata: true

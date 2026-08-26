@@ -8,6 +8,10 @@ __pycache__/
 venv/
 env/
 
+# Data files
+data/processed/
+data/splits/
+
 # Packaging and test artefacts
 build/
 dist/
