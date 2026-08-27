@@ -5,9 +5,11 @@ This project investigates whether noise can act as a useful form of regularisati
 - **Shifted data noise:** controlled perturbations or distribution shifts applied to the input data.
 - **Quantum environment noise:** noise introduced through the simulated quantum execution environment.
 
-The repository is being developed in stages so that the data, baseline models, noise experiments, and final comparisons remain reproducible. The current branch establishes the data pipeline that later VQC and QCNN experiments will use.
+The repository is being developed in stages so that the data, quantum circuits, baseline models, noise experiments, and final comparisons remain reproducible. The data pipeline and the first reusable quantum circuit components are now in place.
 
 ## Current progress
+
+### Data pipeline
 
 The project currently supports two binary-classification datasets:
 
@@ -26,15 +28,32 @@ Dataset behaviour is controlled through YAML files in `configs/datasets/`. The i
 
 Both current configurations use a reproducible 60/20/20 train-validation-test split and standard scaling.
 
+### Quantum circuit components
+
+The first PennyLane-based building blocks for the quantum models are implemented in `src/models/quantum/`. They include:
+
+- Angle encoding with one classical feature per qubit using Y-axis rotations.
+- Trainable RZ-RY rotations on every qubit.
+- Nearest-neighbour CNOT entanglement with a periodic ring connection for circuits of three or more qubits.
+- A repeatable variational ansatz whose depth is controlled by its parameter tensor.
+- Parameter-shape and parameter-count utilities.
+- Seeded parameter initialisation from a zero-mean normal distribution.
+- A local Pauli-Z expectation value for model output.
+
+The components form a differentiable end-to-end PennyLane circuit and have been tested with the two-qubit and eight-qubit settings needed by the current datasets. They are reusable circuit primitives; complete trainable VQC and QCNN model classes have not yet been added.
+
+Angle encoding expects its input features to have already been mapped to `[-pi, pi]`. The current general data pipeline uses standard scaling, so the model-building stage will add the final encoding-specific feature mapping before data enters a quantum circuit.
+
 ## Project trajectory
 
 The work is organised around the following progression:
 
-1. **Repository and environment setup** - establish dependencies, version-control rules, and the project structure.
-2. **Data pipeline** - configure, load or generate, inspect, preprocess, validate, and save datasets. This is the current stage.
-3. **Baseline quantum models** - implement and evaluate VQCs and QCNNs without the experimental noise interventions.
-4. **Noise experiments** - introduce controlled shifted data noise and quantum environment noise.
-5. **Regularisation analysis** - compare generalisation, robustness, and model behaviour across architectures and noise conditions.
+1. **Repository and environment setup** - establish dependencies, version-control rules, and the project structure. Complete.
+2. **Data pipeline** - configure, load or generate, inspect, preprocess, validate, and save datasets. Complete.
+3. **Reusable quantum components** - establish encoding, variational layers, entanglement, measurement, and parameter utilities. Complete.
+4. **Baseline quantum models** - assemble and train VQCs and QCNNs without the experimental noise interventions.
+5. **Noise experiments** - introduce controlled shifted data noise and quantum environment noise.
+6. **Regularisation analysis** - compare generalisation, robustness, and model behaviour across architectures and noise conditions.
 
 The later stages are planned work and will be documented as they are implemented.
 
@@ -60,7 +79,7 @@ Install the project dependencies:
 python -m pip install -r requirements.txt
 ```
 
-The main dependencies currently include NumPy, pandas, SciPy, scikit-learn, Matplotlib, PennyLane, PyYAML, and Jupyter.
+The main dependencies currently include NumPy, pandas, SciPy, scikit-learn, Matplotlib, PennyLane, PyYAML, Jupyter, and pytest.
 
 ## Running the data pipeline
 
@@ -84,6 +103,16 @@ Exploratory data analysis for both datasets is available in `analysis/eda.ipynb`
 ```bash
 jupyter notebook
 ```
+
+## Running the tests
+
+Run the complete data and quantum-component test suite from the repository root:
+
+```bash
+python -m pytest
+```
+
+The tests cover dataset generation and loading, preprocessing and persistence, circuit construction, parameter utilities, valid quantum outputs, and circuit differentiability.
 
 ## Configuration
 
@@ -115,9 +144,15 @@ Quantum-NIR/
 |   |   |-- loaders.py            # Real-dataset loading and validation
 |   |   |-- preprocessing.py      # Splitting, scaling, and validation
 |   |   `-- synthetic.py          # Synthetic dataset generation
+|   |-- models/
+|   |   `-- quantum/
+|   |       |-- ansatze.py        # Variational layers and parameter utilities
+|   |       `-- encodings.py      # Classical-to-quantum angle encoding
 |   `-- utils/
 |       `-- io.py                 # YAML and NumPy persistence utilities
-|-- tests/                        # Automated tests as the project expands
+|-- tests/
+|   |-- test_data.py              # Data-pipeline tests
+|   `-- test_quantum_components.py # Quantum circuit-component tests
 |-- .gitignore
 |-- README.md
 `-- requirements.txt
@@ -125,6 +160,6 @@ Quantum-NIR/
 
 ## Reproducibility
 
-Dataset generation and splitting use fixed seeds from the YAML configurations. Preprocessing is fitted exclusively on the training data to prevent information leakage. The validation script also reruns the preprocessing step and reloads saved outputs to confirm that results are reproducible and persist correctly.
+Dataset generation and splitting use fixed seeds from the YAML configurations. Preprocessing is fitted exclusively on the training data to prevent information leakage. The validation script also reruns the preprocessing step and reloads saved outputs to confirm that results are reproducible and persist correctly. Quantum parameters can likewise be initialised reproducibly from an explicit seed and variance.
 
 This README will continue to evolve with the model implementations and experimental results.
