@@ -1,0 +1,5 @@
+model:
+  name: vqc
+  encoding: angle
+  ansatz: rz_ry_ring
+  output_wire: 0

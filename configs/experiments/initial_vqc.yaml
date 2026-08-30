@@ -1,0 +1,13 @@
+experiment:
+  name: initial_vqc
+  dataset: two_moons
+  model: vqc
+  noise: none
+
+model_parameters:
+  depth: 2
+
+initialisation:
+  distribution: normal
+  variance: 0.01
+  seed: 42
