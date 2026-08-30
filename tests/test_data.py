@@ -26,6 +26,7 @@ from src.utils.io import (
 from src.data.synthetic import generate_synthetic_dataset
 from src.data.loaders import load_real_dataset
 from src.data.preprocessing import preprocess_dataset
+from src.data.preprocessing import map_features_to_angles
 
 
 # ---------------------------------------------------------------------
@@ -468,3 +469,326 @@ def test_htru2_loader() -> None:
 
     assert np.isfinite(X).all()
     assert np.isfinite(y).all()
+
+
+# ---------------------------------------------------------------------
+# Mapping features to angles test
+# ---------------------------------------------------------------------
+
+def test_angle_mapping_maps_training_extrema_to_bounds():
+    """Training minima and maxima should map to -pi and pi."""
+    X_train = np.array(
+        [
+            [-2.0, 10.0],
+            [0.0, 15.0],
+            [2.0, 20.0],
+        ]
+    )
+    X_val = np.array([[0.0, 15.0]])
+    X_test = np.array([[1.0, 17.5]])
+
+    X_train_mapped, _, _ = map_features_to_angles(
+        X_train,
+        X_val,
+        X_test,
+    )
+
+    np.testing.assert_allclose(
+        X_train_mapped[0],
+        np.array([-np.pi, -np.pi]),
+    )
+    np.testing.assert_allclose(
+        X_train_mapped[-1],
+        np.array([np.pi, np.pi]),
+    )
+
+
+def test_angle_mapping_maps_training_midpoints_to_zero():
+    """The midpoint of each training feature range should map to zero."""
+    X_train = np.array(
+        [
+            [-2.0, 10.0],
+            [0.0, 15.0],
+            [2.0, 20.0],
+        ]
+    )
+    X_val = np.array([[0.0, 15.0]])
+    X_test = np.array([[0.0, 15.0]])
+
+    X_train_mapped, _, _ = map_features_to_angles(
+        X_train,
+        X_val,
+        X_test,
+    )
+
+    np.testing.assert_allclose(
+        X_train_mapped[1],
+        np.array([0.0, 0.0]),
+        atol=1e-12,
+    )
+
+
+def test_angle_mapping_uses_training_limits_for_all_splits():
+    """Validation and test data should use limits fitted on training data."""
+    X_train = np.array(
+        [
+            [0.0],
+            [10.0],
+        ]
+    )
+    X_val = np.array(
+        [
+            [5.0],
+            [20.0],
+        ]
+    )
+    X_test = np.array(
+        [
+            [-10.0],
+            [7.5],
+        ]
+    )
+
+    X_train_mapped, X_val_mapped, X_test_mapped = (
+        map_features_to_angles(
+            X_train,
+            X_val,
+            X_test,
+        )
+    )
+
+    np.testing.assert_allclose(
+        X_train_mapped,
+        np.array(
+            [
+                [-np.pi],
+                [np.pi],
+            ]
+        ),
+    )
+
+    np.testing.assert_allclose(
+        X_val_mapped,
+        np.array(
+            [
+                [0.0],
+                [np.pi],
+            ]
+        ),
+    )
+
+    np.testing.assert_allclose(
+        X_test_mapped,
+        np.array(
+            [
+                [-np.pi],
+                [np.pi / 2],
+            ]
+        ),
+    )
+
+
+def test_angle_mapping_clips_values_outside_training_range():
+    """Out-of-range validation and test values should be clipped."""
+    X_train = np.array(
+        [
+            [-2.0],
+            [2.0],
+        ]
+    )
+    X_val = np.array(
+        [
+            [-3.0],
+            [3.0],
+        ]
+    )
+    X_test = np.array(
+        [
+            [-4.0],
+            [4.0],
+        ]
+    )
+
+    _, X_val_mapped, X_test_mapped = map_features_to_angles(
+        X_train,
+        X_val,
+        X_test,
+        clip=True,
+    )
+
+    expected = np.array(
+        [
+            [-np.pi],
+            [np.pi],
+        ]
+    )
+
+    np.testing.assert_allclose(X_val_mapped, expected)
+    np.testing.assert_allclose(X_test_mapped, expected)
+
+
+def test_angle_mapping_can_disable_clipping():
+    """Out-of-range values should remain unbounded when clipping is disabled."""
+    X_train = np.array(
+        [
+            [0.0],
+            [10.0],
+        ]
+    )
+    X_val = np.array([[15.0]])
+    X_test = np.array([[-5.0]])
+
+    _, X_val_mapped, X_test_mapped = map_features_to_angles(
+        X_train,
+        X_val,
+        X_test,
+        clip=False,
+    )
+
+    np.testing.assert_allclose(
+        X_val_mapped,
+        np.array([[2.0 * np.pi]]),
+    )
+    np.testing.assert_allclose(
+        X_test_mapped,
+        np.array([[-2.0 * np.pi]]),
+    )
+
+    assert X_val_mapped[0, 0] > np.pi
+    assert X_test_mapped[0, 0] < -np.pi
+
+
+def test_angle_mapping_maps_constant_features_to_zero():
+    """Features that are constant in training data should map to zero."""
+    X_train = np.array(
+        [
+            [5.0, 0.0],
+            [5.0, 5.0],
+            [5.0, 10.0],
+        ]
+    )
+    X_val = np.array([[6.0, 2.5]])
+    X_test = np.array([[4.0, 7.5]])
+
+    X_train_mapped, X_val_mapped, X_test_mapped = (
+        map_features_to_angles(
+            X_train,
+            X_val,
+            X_test,
+        )
+    )
+
+    np.testing.assert_allclose(
+        X_train_mapped[:, 0],
+        np.zeros(3),
+    )
+    np.testing.assert_allclose(
+        X_val_mapped[:, 0],
+        np.zeros(1),
+    )
+    np.testing.assert_allclose(
+        X_test_mapped[:, 0],
+        np.zeros(1),
+    )
+
+    assert np.all(np.isfinite(X_train_mapped))
+    assert np.all(np.isfinite(X_val_mapped))
+    assert np.all(np.isfinite(X_test_mapped))
+
+
+def test_angle_mapping_preserves_split_shapes():
+    """Mapping should not change the shape of any dataset split."""
+    X_train = np.array(
+        [
+            [-2.0, 10.0],
+            [0.0, 15.0],
+            [2.0, 20.0],
+        ]
+    )
+    X_val = np.array(
+        [
+            [-1.0, 12.5],
+            [1.0, 17.5],
+        ]
+    )
+    X_test = np.array([[0.5, 16.0]])
+
+    X_train_mapped, X_val_mapped, X_test_mapped = (
+        map_features_to_angles(
+            X_train,
+            X_val,
+            X_test,
+        )
+    )
+
+    assert X_train_mapped.shape == X_train.shape
+    assert X_val_mapped.shape == X_val.shape
+    assert X_test_mapped.shape == X_test.shape
+
+
+def test_angle_mapping_does_not_modify_input_arrays():
+    """Mapping should return new arrays without modifying its inputs."""
+    X_train = np.array(
+        [
+            [-2.0, 10.0],
+            [2.0, 20.0],
+        ]
+    )
+    X_val = np.array([[3.0, 25.0]])
+    X_test = np.array([[-3.0, 5.0]])
+
+    X_train_original = X_train.copy()
+    X_val_original = X_val.copy()
+    X_test_original = X_test.copy()
+
+    map_features_to_angles(
+        X_train,
+        X_val,
+        X_test,
+    )
+
+    np.testing.assert_array_equal(
+        X_train,
+        X_train_original,
+    )
+    np.testing.assert_array_equal(
+        X_val,
+        X_val_original,
+    )
+    np.testing.assert_array_equal(
+        X_test,
+        X_test_original,
+    )
+
+
+def test_angle_mapping_outputs_are_within_bounds():
+    """Clipping should keep every transformed split inside [-pi, pi]."""
+    X_train = np.array(
+        [
+            [-2.0, 10.0],
+            [2.0, 20.0],
+        ]
+    )
+    X_val = np.array(
+        [
+            [-10.0, 5.0],
+            [10.0, 25.0],
+        ]
+    )
+    X_test = np.array(
+        [
+            [-5.0, 30.0],
+            [5.0, 0.0],
+        ]
+    )
+
+    mapped_splits = map_features_to_angles(
+        X_train,
+        X_val,
+        X_test,
+        clip=True,
+    )
+
+    for X_mapped in mapped_splits:
+        assert np.all(X_mapped >= -np.pi)
+        assert np.all(X_mapped <= np.pi)
