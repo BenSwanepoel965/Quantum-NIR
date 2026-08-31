@@ -5,6 +5,9 @@ import pennylane as qml
 import pytest
 from pennylane import numpy as pnp
 
+from src.models.quantum.ansatze import initialise_parameters
+from src.models.quantum.vqc import create_vqc
+
 from src.training.optimisation import create_optimiser
 
 from src.training.trainer import (
@@ -678,3 +681,66 @@ def test_train_rejects_sample_count_mismatch():
             optimiser=create_optimiser(),
             epochs=5,
         )
+
+def test_vqc_can_overfit_tiny_dataset():
+    """The complete VQC pipeline should fit a tiny controlled dataset."""
+    X_train = pnp.array(
+        [
+            [-np.pi / 2, 0.0],
+            [np.pi / 2, 0.0],
+        ],
+        requires_grad=False,
+    )
+
+    y_train = pnp.array(
+        [-1.0, 1.0],
+        requires_grad=False,
+    )
+
+    initial_parameters = initialise_parameters(
+        depth=1,
+        n_qubits=2,
+        seed=42,
+        variance=0.01,
+    )
+
+    model = create_vqc(
+        n_qubits=2,
+        output_wire=0,
+    )
+
+    optimizer = create_optimiser(
+        name="adam",
+        learning_rate=0.1,
+    )
+
+    result = train(
+        model=model,
+        weights=initial_parameters,
+        x_train=X_train,
+        y_train=y_train,
+        optimiser=optimizer,
+        epochs=150,
+        verbose=False,
+    )
+
+    final_predictions = predict_batch(
+        model,
+        result.weights,
+        X_train,
+    )
+
+    predicted_labels = np.where(
+        np.asarray(final_predictions) >= 0.0,
+        1.0,
+        -1.0,
+    )
+
+    training_accuracy = np.mean(
+        predicted_labels
+        == np.asarray(y_train)
+    )
+
+    assert result.history["loss"][-1] < result.history["loss"][0]
+    assert result.history["loss"][-1] < 0.05
+    assert training_accuracy == pytest.approx(1.0)

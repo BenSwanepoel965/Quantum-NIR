@@ -1,11 +1,24 @@
 import pennylane as qml
+from pennylane import numpy as pnp
 import numpy as np
 from dataclasses import dataclass
+from time import perf_counter
+
+
+def format_duration(seconds: float) -> str:
+    """Format a duration as HH:MM:SS."""
+    total_seconds = max(0, round(seconds))
+
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 @dataclass
 class TrainingResult:
     weights: np.ndarray
     history: dict[str, list[float]]
+    runtime_seconds: float
 
 def convert_binary_labels(labels):
     if labels.size == 0:
@@ -40,39 +53,105 @@ def mean_squared_error(predictions, targets):
         (predictions - targets) ** 2
     )
 
-def train(model, weights, x_train, y_train, optimiser, epochs=100):
+def train(model, weights, x_train, y_train, optimiser, epochs, verbose=False, log_every=10,):
 
-    if not isinstance(weights, np.ndarray):
-        raise TypeError("Weights must be a numpy array.")
+    if isinstance(epochs, bool) or not isinstance(epochs, int):
+        raise TypeError("The number of epochs must be an integer.")
 
     if epochs <= 0:
         raise ValueError("The number of epochs must be a positive integer.")
 
-    if not isinstance(epochs, int) or isinstance(epochs, bool):
-        raise TypeError("epochs must be an integer.")
+    parameters = pnp.array(
+        weights,
+        requires_grad=True,
+    )
 
-    if x_train.ndim != 2:
-        raise ValueError("x_train must be a 2D array.")
+    def objective(current_parameters):
+        predictions = predict_batch(
+            model,
+            current_parameters,
+            x_train,
+        )
 
-    if y_train.ndim != 1:
-        raise ValueError("y_train must be a 1D array.")
+        return mean_squared_error(
+            predictions,
+            y_train,
+        )
 
-    if x_train.shape[0] != y_train.shape[0]:
-        raise ValueError("The number of samples in x_train and y_train must match.")
+    total_start = perf_counter()
 
-    history = {"loss": []}
-    updated_weights = weights.copy()
+    initial_loss = float(
+        objective(parameters)
+    )
 
-    def cost(weights):
-                predictions = predict_batch(model, weights, x_train)
-                return mean_squared_error(y_train, predictions)
+    history = {
+        "loss": [initial_loss],
+        "epoch_time_seconds": [],
+    }
 
-    loss = cost(updated_weights)
-    history["loss"].append(loss)
+    accumulated_epoch_time = 0.0
 
-    for epoch in range(epochs):
-        updated_weights = optimiser.step(cost, updated_weights)
-        loss = cost(updated_weights)
-        history["loss"].append(loss)
+    for epoch in range(1, epochs + 1):
+        epoch_start = perf_counter()
 
-    return TrainingResult(weights=updated_weights, history=history)
+        parameters = optimiser.step(
+            objective,
+            parameters,
+        )
+
+        current_loss = float(
+            objective(parameters)
+        )
+
+        epoch_duration = (
+            perf_counter() - epoch_start
+        )
+
+        accumulated_epoch_time += epoch_duration
+        average_epoch_time = (
+            accumulated_epoch_time / epoch
+        )
+
+        remaining_epochs = epochs - epoch
+        estimated_remaining_time = (
+            average_epoch_time * remaining_epochs
+        )
+
+        history["loss"].append(current_loss)
+        history["epoch_time_seconds"].append(
+            epoch_duration
+        )
+
+        if (
+            verbose
+            and (
+                epoch % log_every == 0
+                or epoch == epochs
+            )
+        ):
+            print(
+                f"Epoch {epoch:4d}/{epochs} | "
+                f"loss: {current_loss:.6f} | "
+                f"epoch: {epoch_duration:.2f}s | "
+                f"ETA: "
+                f"{format_duration(estimated_remaining_time)}",
+                flush=True,
+            )
+
+    total_runtime = (
+        perf_counter() - total_start
+    )
+
+    if verbose:
+        print(
+            f"Training completed in "
+            f"{format_duration(total_runtime)} "
+            f"({total_runtime:.2f} seconds).",
+            flush=True,
+        )
+
+    return TrainingResult(
+        weights=parameters,
+        history=history,
+        runtime_seconds=total_runtime,
+    )
