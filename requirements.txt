@@ -6,3 +6,4 @@ scipy
 pennylane
 pyyaml
 jupyter
+pytest

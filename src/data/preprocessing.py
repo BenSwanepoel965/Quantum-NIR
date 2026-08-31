@@ -99,6 +99,9 @@ def preprocess_dataset(
         X_val = scaler.transform(X_val)
         X_test = scaler.transform(X_test)
 
+    if preprocessing_config.get("angle_encoding", False):
+        X_train, X_val, X_test = map_features_to_angles(X_train, X_val, X_test)
+
     _validate_processed_splits(
         X_train=X_train,
         X_val=X_val,
@@ -147,6 +150,50 @@ def _build_scaler(preprocessing_config: dict):
         return None
 
     return scaler_class()
+
+def map_features_to_angles(
+    X_train: np.ndarray,
+    X_val: np.ndarray,
+    X_test: np.ndarray,
+    clip: bool = True,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Map features to angles using limits fitted on training data only."""
+
+    feature_min = X_train.min(axis=0)
+    feature_range = X_train.max(axis=0) - feature_min
+
+    constant_features = feature_range == 0
+
+    angle_scale = np.divide(
+        2.0 * np.pi,
+        feature_range,
+        out=np.zeros_like(feature_range, dtype=float),
+        where=~constant_features,
+    )
+
+    def transform(X: np.ndarray) -> np.ndarray:
+        X_mapped = (
+            (X - feature_min) * angle_scale
+            - np.pi
+        )
+
+        # Constant training features contain no usable variation.
+        X_mapped[:, constant_features] = 0.0
+
+        if clip:
+            X_mapped = np.clip(
+                X_mapped,
+                -np.pi,
+                np.pi,
+            )
+
+        return X_mapped
+
+    return (
+        transform(X_train),
+        transform(X_val),
+        transform(X_test),
+    )
 
 
 def _validate_inputs(

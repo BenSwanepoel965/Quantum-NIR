@@ -1,0 +1,247 @@
+"""Run the first end-to-end noiseless VQC experiment.
+
+Initial restriction:
+    Two Moons + VQC + no noise + one seed
+"""
+
+from pathlib import Path
+import sys
+
+from isoduration import format_duration
+import numpy as np
+
+
+# Allow the script to import src/ when executed from experiments/.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+
+from src.models.quantum.ansatze import initialise_parameters
+from src.models.quantum.vqc import create_vqc
+from src.training.optimisation import create_optimiser
+from src.training.trainer import (
+    convert_binary_labels,
+    predict_batch,
+    train,
+)
+from src.utils.io import load_yaml_config
+
+
+MODEL_CONFIG_PATH = (
+    PROJECT_ROOT
+    / "configs"
+    / "models"
+    / "vqc.yaml"
+)
+
+EXPERIMENT_CONFIG_PATH = (
+    PROJECT_ROOT
+    / "configs"
+    / "experiments"
+    / "initial_vqc.yaml"
+)
+
+
+def load_training_data(
+    dataset_name: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Load the processed training split for an experiment."""
+    processed_directory = (
+        PROJECT_ROOT
+        / "data"
+        / "processed"
+        / dataset_name
+    )
+
+    X_train_path = (
+        processed_directory
+        / "X_train.npy"
+    )
+    y_train_path = (
+        processed_directory
+        / "y_train.npy"
+    )
+
+    if not X_train_path.exists():
+        raise FileNotFoundError(
+            f"Processed training features were not found at "
+            f"{X_train_path}. Run the data-validation experiment first."
+        )
+
+    if not y_train_path.exists():
+        raise FileNotFoundError(
+            f"Processed training labels were not found at "
+            f"{y_train_path}. Run the data-validation experiment first."
+        )
+
+    X_train = np.load(X_train_path)
+    y_train = np.load(y_train_path)
+
+    if X_train.ndim != 2:
+        raise ValueError(
+            "X_train must be a two-dimensional feature matrix."
+        )
+
+    if y_train.ndim != 1:
+        raise ValueError(
+            "y_train must be a one-dimensional label vector."
+        )
+
+    if X_train.shape[0] != y_train.shape[0]:
+        raise ValueError(
+            "X_train and y_train must contain the same "
+            "number of observations."
+        )
+
+    if not np.all(np.isfinite(X_train)):
+        raise ValueError(
+            "X_train contains non-finite values."
+        )
+
+    if not np.all(np.isfinite(y_train)):
+        raise ValueError(
+            "y_train contains non-finite values."
+        )
+
+    if np.any(X_train < -np.pi) or np.any(X_train > np.pi):
+        raise ValueError(
+            "The VQC training features must lie inside "
+            "[-pi, pi]. Ensure angle encoding is enabled "
+            "during preprocessing."
+        )
+
+    return X_train, y_train
+
+
+def main() -> None:
+    """Execute the initial noiseless VQC training run."""
+    model_config = load_yaml_config(
+        MODEL_CONFIG_PATH
+    )
+    experiment_config = load_yaml_config(
+        EXPERIMENT_CONFIG_PATH
+    )
+
+    model_settings = model_config["model"]
+    experiment_settings = experiment_config["experiment"]
+    model_parameters = experiment_config["model_parameters"]
+    initialisation = experiment_config["initialisation"]
+    optimisation = experiment_config["optimisation"]
+    training = experiment_config["training"]
+
+    dataset_name = experiment_settings["dataset"]
+    model_name = experiment_settings["model"]
+    noise_name = experiment_settings["noise"]
+
+    if model_name != model_settings["name"]:
+        raise ValueError(
+            "The experiment model does not match the loaded "
+            "model configuration."
+        )
+
+    if noise_name not in {"none", "noiseless"}:
+        raise ValueError(
+            "This experiment script currently supports only "
+            "noiseless execution."
+        )
+
+    X_train, y_train = load_training_data(
+        dataset_name
+    )
+
+    y_train_quantum = convert_binary_labels(
+        y_train
+    )
+
+    n_qubits = X_train.shape[1]
+    depth = model_parameters["depth"]
+    output_wire = model_settings["output_wire"]
+
+    seed = initialisation["seed"]
+    variance = initialisation["variance"]
+
+    optimizer_name = optimisation["name"]
+    learning_rate = optimisation["learning_rate"]
+    epochs = training["epochs"]
+
+    initial_parameters = initialise_parameters(
+        depth=depth,
+        n_qubits=n_qubits,
+        seed=seed,
+        variance=variance,
+    )
+
+    vqc = create_vqc(
+        n_qubits=n_qubits,
+        output_wire=output_wire,
+    )
+
+    optimiser = create_optimiser(
+        name=optimizer_name,
+        learning_rate=learning_rate,
+    )
+
+    result = train(
+        model=vqc,
+        weights=initial_parameters,
+        x_train=X_train,
+        y_train=y_train_quantum,
+        optimiser=optimiser,
+        epochs=epochs,
+        verbose=True,
+        log_every=10,
+    )
+
+    initial_loss = result.history["loss"][0]
+    final_loss = result.history["loss"][-1]
+
+    parameters_changed = not np.allclose(
+        np.asarray(result.weights),
+        np.asarray(initial_parameters),
+    )
+
+    final_predictions = predict_batch(
+        vqc,
+        result.weights,
+        X_train,
+    )
+
+    predicted_labels = np.where(
+        np.asarray(final_predictions) >= 0.0,
+        1.0,
+        -1.0,
+    )
+
+    training_accuracy = np.mean(
+        predicted_labels
+        == np.asarray(y_train_quantum)
+    )
+
+    print()
+    print("Initial noiseless VQC experiment")
+    print("--------------------------------")
+    print(f"Dataset:              {dataset_name}")
+    print(f"Model:                {model_name}")
+    print(f"Noise:                {noise_name}")
+    print(f"Training samples:     {X_train.shape[0]}")
+    print(f"Number of features:   {X_train.shape[1]}")
+    print(f"Number of qubits:     {n_qubits}")
+    print(f"Circuit depth:        {depth}")
+    print(f"Parameter count:      {result.weights.size}")
+    print(f"Initialisation seed:  {seed}")
+    print(f"Initial variance:     {variance}")
+    print(f"Optimizer:            {optimizer_name}")
+    print(f"Learning rate:        {learning_rate}")
+    print(f"Epochs:               {epochs}")
+    print(f"Initial loss:         {initial_loss:.6f}")
+    print(f"Final loss:           {final_loss:.6f}")
+    print(f"Training accuracy:    {training_accuracy:.4f}")
+    print(f"Parameters changed:   {parameters_changed}")
+    print(f"Loss decreased:       {final_loss < initial_loss}")
+    print()
+
+
+if __name__ == "__main__":
+    main()
