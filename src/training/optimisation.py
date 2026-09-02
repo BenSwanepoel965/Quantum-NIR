@@ -1,18 +1,8 @@
 import pennylane as qml
 import numpy as np
+import tensorflow as tf
 
-
-def create_optimiser(name="adam", learning_rate=0.01):
-    """Creates an optimiser based on the specified name and learning rate.
-
-    Args:
-        name (str): The name of the optimiser to create. Supported values are 'adam', 'sgd', and 'rmsprop'.
-        learning_rate (float, optional): The learning rate for the optimiser. Defaults to 0.01.
-
-    Returns:
-        qml.Optimizer: A PennyLane optimiser.
-    """
-
+def create_optimiser(name: str = "adam", learning_rate: float = 0.01):
     if isinstance(name, str):
         name = name.strip().lower()
     else:
@@ -43,3 +33,43 @@ def create_optimiser(name="adam", learning_rate=0.01):
         f"Supported optimizers are: {supported}."
     )
 
+def create_classical_optimiser(name: str = "adam", learning_rate: float = 0.01):
+    if not isinstance(name, str):
+        raise TypeError("The optimiser name must be a string.")
+
+    if isinstance(learning_rate, bool) or not isinstance(
+        learning_rate, (int, float)
+    ):
+        raise TypeError("The learning rate must be a real number.")
+
+    if not np.isfinite(learning_rate) or learning_rate <= 0:
+        raise ValueError(
+            "The learning rate must be positive and finite."
+        )
+
+    optimiser_name = name.strip().lower()
+
+    if optimiser_name == "adam":
+        return tf.keras.optimizers.Adam(
+            learning_rate=learning_rate,
+            beta_1=0.9,
+            beta_2=0.99,
+            epsilon=1e-8,
+        )
+
+    if optimiser_name in {"gradient_descent", "sgd"}:
+        return tf.keras.optimizers.SGD(
+            learning_rate=learning_rate,
+        )
+
+    if optimiser_name == "momentum":
+        return tf.keras.optimizers.SGD(learning_rate=learning_rate, momentum=0.9)
+
+    if optimiser_name == "rmsprop":
+        return tf.keras.optimizers.RMSprop(learning_rate=learning_rate, rho=0.9, epsilon=1e-8)
+
+    raise ValueError(
+        f"Unsupported classical optimiser: {name!r}. "
+        "Supported optimisers are Adam, gradient descent, "
+        "SGD, momentum and RMSProp."
+    )

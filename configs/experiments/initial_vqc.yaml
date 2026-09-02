@@ -3,6 +3,7 @@ experiment:
   dataset: two_moons
   model: vqc
   noise: none
+  classical_comparator: dpmcc # or set to null if no classical model is to be used
 
 model_parameters:
   depth: 2
