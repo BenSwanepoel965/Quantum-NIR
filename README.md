@@ -5,7 +5,7 @@ This project investigates whether noise can act as a useful form of regularisati
 - **Shifted data noise:** controlled perturbations or distribution shifts applied to the input data.
 - **Quantum environment noise:** noise introduced through the simulated quantum execution environment.
 
-The repository is being developed in stages so that the data, quantum circuits, baseline models, noise experiments, and final comparisons remain reproducible. The data pipeline, reusable quantum circuit components, and the first noiseless VQC training workflow are now in place.
+The repository is being developed in stages so that the data, classical and quantum baselines, noise experiments, and final comparisons remain reproducible. The data pipeline, reusable quantum circuit components, first noiseless VQC workflow, and a parameter-matched classical comparator are now in place.
 
 ## Current progress
 
@@ -28,6 +28,21 @@ Dataset behaviour is controlled through YAML files in `configs/datasets/`. The i
 - Check split integrity, class proportions, standardisation, reproducibility, and saved outputs.
 
 Both current configurations use a reproducible 60/20/20 train-validation-test split and standard scaling.
+
+### Classical comparator
+
+The classical contextualisation phase introduces a dense parameter-matched classical comparator (DPMCC) built with TensorFlow/Keras. It provides a conventional neural-network reference against which the noiseless and noisy quantum models can later be interpreted.
+
+The DPMCC is derived from the selected VQC experiment rather than assigned an unrelated architecture. It:
+
+- Uses the processed dataset's feature count as its input width.
+- Derives its number of hidden layers from the reference VQC depth.
+- Dynamically selects the hidden width closest to the VQC's trainable-parameter count.
+- Verifies the calculated parameter count against the constructed Keras model.
+- Uses seeded Glorot initialisation and tanh activations, including a single tanh output compatible with the VQC's `[-1, 1]` prediction range.
+- Reuses the experiment's optimiser, learning rate, epoch count, and initialisation seed.
+
+The comparator is trained on the same processed training split and evaluated on the training, validation, and test splits. Shared evaluation utilities report confusion counts, accuracy, precision, recall/sensitivity, specificity, F1 score, balanced accuracy, ROC-AUC, Matthews correlation coefficient, and mean-squared error. Training-to-validation and training-to-test accuracy and loss gaps are also reported to contextualise generalisation.
 
 ### Quantum circuit components
 
@@ -69,9 +84,11 @@ The work is organised around the following progression:
 1. **Repository and environment setup** - establish dependencies, version-control rules, and the project structure. Complete.
 2. **Data pipeline** - configure, load or generate, inspect, preprocess, validate, and save datasets. Complete.
 3. **Reusable quantum components** - establish encoding, variational layers, entanglement, measurement, and parameter utilities. Complete.
-4. **Baseline quantum models** - assemble and train VQCs and QCNNs without the experimental noise interventions. The initial noiseless VQC workflow is implemented; broader VQC evaluation and the QCNN remain in progress.
-5. **Noise experiments** - introduce controlled shifted data noise and quantum environment noise.
-6. **Regularisation analysis** - compare generalisation, robustness, and model behaviour across architectures and noise conditions.
+4. **Initial noiseless VQC** - assemble, train, and diagnose the first VQC without experimental noise. The initial workflow and tiny-dataset overfit check are implemented; broader VQC evaluation remains in progress.
+5. **Classical contextualisation** - implement a parameter-matched dense neural network and shared classification metrics for comparison with the quantum models. Complete.
+6. **QCNN baseline** - implement and evaluate the noiseless QCNN architecture.
+7. **Noise experiments** - introduce controlled shifted data noise and quantum environment noise.
+8. **Regularisation analysis** - compare generalisation, robustness, and model behaviour across classical and quantum architectures and noise conditions.
 
 The later stages are planned work and will be documented as they are implemented.
 
@@ -97,7 +114,7 @@ Install the project dependencies:
 python -m pip install -r requirements.txt
 ```
 
-The main dependencies currently include NumPy, pandas, SciPy, scikit-learn, Matplotlib, PennyLane, PyYAML, Jupyter, and pytest.
+The main dependencies currently include NumPy, pandas, SciPy, scikit-learn, Matplotlib, TensorFlow, PennyLane, PyYAML, Jupyter, and pytest.
 
 ## Running the data pipeline
 
@@ -122,6 +139,22 @@ Exploratory data analysis for both datasets is available in `analysis/eda.ipynb`
 jupyter notebook
 ```
 
+## Running the classical comparator
+
+Generate the processed datasets first, then run the DPMCC using the default experiment configuration:
+
+```bash
+python experiments/02_classical_comparator.py
+```
+
+An alternative experiment configuration can be supplied explicitly, and Keras progress can be displayed when required:
+
+```bash
+python experiments/02_classical_comparator.py --config path/to/experiment.yaml --verbose
+```
+
+The selected experiment must set `classical_comparator: dpmcc`. The runner infers the DPMCC structure from that experiment's dataset and reference VQC depth, trains it on the processed data, and prints the architecture, parameter comparison, runtime, split-level metrics, and generalisation gaps.
+
 ## Running the initial noiseless VQC
 
 First generate the processed data with the data-validation script. The runner verifies that the resulting features lie in the `[-pi, pi]` interval required by angle encoding, then run:
@@ -144,13 +177,13 @@ This diagnostic trains a depth-three VQC for 400 epochs on four balanced observa
 
 ## Running the tests
 
-Run the complete data and quantum-component test suite from the repository root:
+Run the complete automated test suite from the repository root:
 
 ```bash
 python -m pytest
 ```
 
-The tests cover dataset generation and loading, preprocessing and persistence, feature-to-angle mapping, circuit construction, VQC behaviour, parameter utilities, optimisation, training, valid quantum outputs, and differentiability. The current suite contains 136 passing tests.
+The tests cover dataset generation and loading, preprocessing and persistence, feature-to-angle mapping, classical model specification and construction, shared classification metrics, circuit construction, VQC behaviour, parameter utilities, classical and quantum optimisation and training, valid quantum outputs, and differentiability. The current suite contains 205 tests.
 
 ## Configuration
 
@@ -163,7 +196,7 @@ configs/models/vqc.yaml
 configs/experiments/initial_vqc.yaml
 ```
 
-The dataset files define metadata, generation or source settings, preprocessing choices, split proportions, random seeds, and output behaviour. The model file defines the VQC architecture, while the experiment file connects the dataset and model to training, optimisation, and initialisation settings. Keeping these choices in configuration files makes experiments easier to reproduce and extend.
+The dataset files define metadata, generation or source settings, preprocessing choices, split proportions, random seeds, and output behaviour. The model file defines the VQC architecture, while the experiment file connects the dataset and model to training, optimisation, initialisation, and the optional DPMCC comparator. Keeping these choices in configuration files makes experiments easier to reproduce and extend.
 
 ## Repository structure
 
@@ -173,7 +206,7 @@ Quantum-NIR/
 |   `-- eda.ipynb                 # Exploratory analysis of both datasets
 |-- configs/
 |   |-- datasets/                 # Dataset and preprocessing configurations
-|   |-- experiments/              # End-to-end experiment settings
+|   |-- experiments/              # Classical and quantum experiment settings
 |   `-- models/                   # Quantum model configurations
 |-- data/
 |   |-- raw/                      # Source datasets
@@ -181,6 +214,7 @@ Quantum-NIR/
 |   `-- splits/                   # Generated split indices (ignored)
 |-- experiments/
 |   |-- 01_data_validation.py     # End-to-end data validation pipeline
+|   |-- 02_classical_comparator.py # Parameter-matched classical baseline
 |   |-- 03_noiseless_quantum_baselines.py # Initial VQC training run
 |   `-- 03_vqc_overfit_check.py   # Tiny-dataset overfit diagnostic
 |-- src/
@@ -188,19 +222,24 @@ Quantum-NIR/
 |   |   |-- loaders.py            # Real-dataset loading and validation
 |   |   |-- preprocessing.py      # Splitting, scaling, and validation
 |   |   `-- synthetic.py          # Synthetic dataset generation
+|   |-- evaluation/
+|   |   `-- classification.py     # Shared binary-classification metrics
 |   |-- models/
+|   |   |-- classical/
+|   |   |   `-- dpmcc.py          # Parameter-matched dense comparator
 |   |   `-- quantum/
 |   |       |-- ansatze.py        # Variational layers and parameter utilities
 |   |       |-- encodings.py      # Classical-to-quantum angle encoding
 |   |       `-- vqc.py            # Configurable PennyLane VQC
 |   |-- training/
-|   |   |-- optimisation.py       # PennyLane optimiser construction
-|   |   `-- trainer.py            # Prediction, loss, and training loop
+|   |   |-- optimisation.py       # Classical and quantum optimisers
+|   |   `-- trainer.py            # Classical and quantum training loops
 |   `-- utils/
 |       `-- io.py                 # YAML and NumPy persistence utilities
 |-- tests/
+|   |-- test_classical_models.py  # DPMCC and evaluation tests
 |   |-- test_data.py              # Data-pipeline tests
-|   |-- test_models.py            # VQC model tests
+|   |-- test_quantum_models.py    # VQC model tests
 |   |-- test_quantum_components.py # Circuit-component tests
 |   `-- test_training.py          # Optimisation and training tests
 |-- .gitignore
@@ -210,6 +249,6 @@ Quantum-NIR/
 
 ## Reproducibility
 
-Dataset generation and splitting use fixed seeds from the YAML configurations. Scaling and angle mapping are fitted exclusively on the training data to prevent information leakage. The validation script also reruns preprocessing and reloads saved outputs to confirm that results are reproducible and persist correctly. Quantum parameters can likewise be initialised reproducibly from an explicit seed and variance, and identical initial conditions produce repeatable training behaviour.
+Dataset generation and splitting use fixed seeds from the YAML configurations. Scaling and angle mapping are fitted exclusively on the training data to prevent information leakage. The validation script also reruns preprocessing and reloads saved outputs to confirm that results are reproducible and persist correctly. Quantum parameters can likewise be initialised reproducibly from an explicit seed and variance, while the Keras comparator uses the same experiment seed for model initialisation. Identical initial conditions therefore support repeatable classical and quantum training comparisons.
 
 This README will continue to evolve with the model implementations and experimental results.
