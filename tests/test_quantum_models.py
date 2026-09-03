@@ -1,4 +1,4 @@
-"""Tests for the classical and quantum models."""
+"""Tests for the quantum models."""
 
 import numpy as np
 import pennylane as qml

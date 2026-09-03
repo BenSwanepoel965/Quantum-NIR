@@ -4,6 +4,7 @@ import numpy as np
 import pennylane as qml
 import pytest
 from pennylane import numpy as pnp
+import keras
 
 from src.models.quantum.ansatze import initialise_parameters
 from src.models.quantum.vqc import create_vqc
@@ -17,6 +18,13 @@ from src.training.trainer import (
     predict_batch,
     train,
 )
+
+from src.models.classical.dpmcc import (
+    build_dpmcc_model,
+    create_dpmcc_spec,
+)
+from src.training.optimisation import create_classical_optimiser
+from src.training.trainer import train_classical
 
 
 def test_default_optimizer_is_adam():
@@ -744,3 +752,455 @@ def test_vqc_can_overfit_tiny_dataset():
     assert result.history["loss"][-1] < result.history["loss"][0]
     assert result.history["loss"][-1] < 0.05
     assert training_accuracy == pytest.approx(1.0)
+
+# ---------------------------------------------------------------------------
+# Classical optimiser tests
+# ---------------------------------------------------------------------------
+
+
+def test_create_classical_adam_optimiser() -> None:
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.01,
+    )
+
+    assert isinstance(
+        optimiser,
+        keras.optimizers.Adam,
+    )
+
+    learning_rate = float(
+        optimiser.learning_rate.numpy()
+    )
+
+    assert learning_rate == pytest.approx(0.01)
+
+
+def test_classical_optimiser_name_is_case_insensitive() -> None:
+    optimiser = create_classical_optimiser(
+        name="  AdAm  ",
+        learning_rate=0.01,
+    )
+
+    assert isinstance(
+        optimiser,
+        keras.optimizers.Adam,
+    )
+
+
+@pytest.mark.parametrize(
+    "invalid_name",
+    [
+        "not_an_optimiser",
+        "quantum_adam",
+        "",
+        "   ",
+    ],
+)
+def test_create_classical_optimiser_rejects_unknown_name(
+    invalid_name: str,
+) -> None:
+    with pytest.raises(ValueError):
+        create_classical_optimiser(
+            name=invalid_name,
+            learning_rate=0.01,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_learning_rate",
+    [
+        0.0,
+        -0.01,
+        np.inf,
+        -np.inf,
+        np.nan,
+    ],
+)
+def test_create_classical_optimiser_rejects_invalid_learning_rate(
+    invalid_learning_rate: float,
+) -> None:
+    with pytest.raises(ValueError):
+        create_classical_optimiser(
+            name="adam",
+            learning_rate=invalid_learning_rate,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_learning_rate",
+    [
+        True,
+        False,
+        "0.01",
+        None,
+    ],
+)
+def test_create_classical_optimiser_rejects_non_numeric_learning_rate(
+    invalid_learning_rate,
+) -> None:
+    with pytest.raises(TypeError):
+        create_classical_optimiser(
+            name="adam",
+            learning_rate=invalid_learning_rate,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Classical training helpers
+# ---------------------------------------------------------------------------
+
+
+def build_test_classical_model(
+    seed: int = 42,
+) -> keras.Model:
+    """Build a small deterministic DPMCC for training tests."""
+    specification = create_dpmcc_spec(
+        n_input=2,
+        n_output=1,
+        reference_depth=2,
+        target_parameters=9,
+        bias_included=True,
+    )
+
+    return build_dpmcc_model(
+        dpmcc=specification,
+        hidden_activation="tanh",
+        output_activation="tanh",
+        seed=seed,
+    )
+
+
+def make_classical_training_data() -> tuple[
+    np.ndarray,
+    np.ndarray,
+]:
+    """Create a small linearly separable dataset."""
+    x_train = np.array(
+        [
+            [-1.0, -1.0],
+            [-0.9, -0.7],
+            [-0.8, -0.5],
+            [-0.6, -0.8],
+            [0.6, 0.8],
+            [0.8, 0.5],
+            [0.9, 0.7],
+            [1.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
+
+    # Classical training uses the same {-1, 1} target convention
+    # as the VQC.
+    y_train = np.array(
+        [
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+        ],
+        dtype=np.float32,
+    )
+
+    return x_train, y_train
+
+
+# ---------------------------------------------------------------------------
+# Classical training tests
+# ---------------------------------------------------------------------------
+
+
+def test_train_classical_returns_training_result() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    result = train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=5,
+        verbose=False,
+    )
+
+    assert isinstance(result, TrainingResult)
+    assert result.runtime_seconds >= 0.0
+    assert np.isfinite(result.runtime_seconds)
+
+
+def test_train_classical_records_expected_loss_history() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    epochs = 5
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    result = train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        verbose=False,
+    )
+
+    losses = result.history["loss"]
+
+    # Initial loss plus one recorded value for every epoch
+    assert len(losses) == epochs + 1
+    assert np.all(np.isfinite(losses))
+    assert all(loss >= 0.0 for loss in losses)
+
+
+def test_train_classical_reduces_loss() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    result = train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=25,
+        verbose=False,
+    )
+
+    initial_loss = result.history["loss"][0]
+    final_loss = result.history["loss"][-1]
+
+    assert final_loss < initial_loss
+
+
+def test_train_classical_changes_model_weights() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    initial_weights = [
+        weight.copy()
+        for weight in model.get_weights()
+    ]
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=10,
+        verbose=False,
+    )
+
+    final_weights = model.get_weights()
+
+    weight_changed = any(
+        not np.allclose(initial, final)
+        for initial, final in zip(
+            initial_weights,
+            final_weights,
+            strict=True,
+        )
+    )
+
+    assert weight_changed
+
+
+def test_train_classical_returns_final_weights() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    result = train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=5,
+        verbose=False,
+    )
+
+    model_weights = model.get_weights()
+
+    assert len(result.weights) == len(model_weights)
+
+    for result_weight, model_weight in zip(
+        result.weights,
+        model_weights,
+        strict=True,
+    ):
+        np.testing.assert_allclose(
+            result_weight,
+            model_weight,
+        )
+
+
+def test_train_classical_produces_finite_weights() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    result = train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=5,
+        verbose=False,
+    )
+
+    for weight in result.weights:
+        assert np.all(np.isfinite(weight))
+
+
+def test_trained_classical_model_produces_valid_predictions() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=10,
+        verbose=False,
+    )
+
+    predictions = model(
+        x_train,
+        training=False,
+    ).numpy()
+
+    assert predictions.shape == (
+        x_train.shape[0],
+        1,
+    )
+    assert np.all(np.isfinite(predictions))
+    assert np.all(predictions >= -1.0)
+    assert np.all(predictions <= 1.0)
+
+
+def test_train_classical_does_not_modify_training_data() -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    original_x = x_train.copy()
+    original_y = y_train.copy()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.05,
+    )
+
+    train_classical(
+        model=model,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=5,
+        verbose=False,
+    )
+
+    np.testing.assert_array_equal(
+        x_train,
+        original_x,
+    )
+    np.testing.assert_array_equal(
+        y_train,
+        original_y,
+    )
+
+
+@pytest.mark.parametrize(
+    "invalid_epochs",
+    [
+        0,
+        -1,
+        -10,
+    ],
+)
+def test_train_classical_rejects_non_positive_epochs(
+    invalid_epochs: int,
+) -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.01,
+    )
+
+    with pytest.raises(ValueError):
+        train_classical(
+            model=model,
+            x_train=x_train,
+            y_train=y_train,
+            optimiser=optimiser,
+            epochs=invalid_epochs,
+            verbose=False,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_epochs",
+    [
+        True,
+        False,
+        1.5,
+        "10",
+        None,
+    ],
+)
+def test_train_classical_rejects_non_integer_epochs(
+    invalid_epochs,
+) -> None:
+    model = build_test_classical_model()
+    x_train, y_train = make_classical_training_data()
+
+    optimiser = create_classical_optimiser(
+        name="adam",
+        learning_rate=0.01,
+    )
+
+    with pytest.raises(TypeError):
+        train_classical(
+            model=model,
+            x_train=x_train,
+            y_train=y_train,
+            optimiser=optimiser,
+            epochs=invalid_epochs,
+            verbose=False,
+        )

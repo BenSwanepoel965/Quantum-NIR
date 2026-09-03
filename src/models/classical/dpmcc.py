@@ -76,7 +76,7 @@ def determine_hidden_width(n_inputs: int, n_dense_layers: int, output_width: int
     """
     lower_actual_parameters = 0
     larger_actual_parameters = 0
-    hidden_width = 1
+    hidden_width = 0
 
     while True:
         # Create a DPMCC instance with the current hidden width
@@ -176,11 +176,7 @@ def build_dpmcc_model(dpmcc: DPMCC, hidden_activation: str = 'tanh', output_acti
 
     # Hidden layers
     x = inputs
-    for layer in range(dpmcc.n_dense_layers - 1):
-        initializer_seed = (
-            None if seed is None else seed + layer
-        )
-
+    for layer in range(dpmcc.n_dense_layers):
         x = layers.Dense(units=dpmcc.hidden_width, 
                          use_bias=dpmcc.bias_included, 
                          activation=hidden_activation, 
