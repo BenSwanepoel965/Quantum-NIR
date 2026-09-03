@@ -18,7 +18,7 @@ def count_dpmcc_parameters(dpmcc: DPMCC) -> int:
     """Count the trainable parameters in a DPMCC model."""
 
     # A depth-one model has no hidden layers.
-    if dpmcc.n_dense_layers == 1:
+    if dpmcc.n_dense_layers == 0:
         total_params = (
             dpmcc.n_inputs * dpmcc.output_width
         )
@@ -38,8 +38,7 @@ def count_dpmcc_parameters(dpmcc: DPMCC) -> int:
 
     # Transformations between hidden layers
     hidden_layer_params = 0
-
-    for _ in range(dpmcc.n_dense_layers - 2):
+    for _ in range(dpmcc.n_dense_layers - 1):
         hidden_layer_params += (
             dpmcc.hidden_width * dpmcc.hidden_width
         )
@@ -94,9 +93,10 @@ def determine_hidden_width(n_inputs: int, n_dense_layers: int, output_width: int
         # Count the actual parameters with the current hidden width
         larger_actual_parameters = count_dpmcc_parameters(dpmcc)
         dpmcc.actual_parameters = larger_actual_parameters
+        print(target_parameters, larger_actual_parameters, hidden_width)
 
         # Check if we have reached or exceeded the target parameters
-        if larger_actual_parameters >= target_parameters:
+        if larger_actual_parameters >= target_parameters or n_dense_layers < 1:
             break
 
         lower_actual_parameters = larger_actual_parameters  # Store the last actual parameters count
@@ -129,13 +129,17 @@ def create_dpmcc_spec(n_input: int, n_output: int, reference_depth: int, target_
     Returns:
         DPMCC: An instance of the DPMCC dataclass with calculated hidden width and actual parameters.
     """
+
+    # the actual depth of the NN is one less than that of the VQC
+    actual_depth = reference_depth - 1
+
     # Determine the hidden width based on the target parameters
-    hidden_width, actual_parameters = determine_hidden_width(n_input, reference_depth, n_output, target_parameters, bias_included)
+    hidden_width, actual_parameters = determine_hidden_width(n_input, actual_depth, n_output, target_parameters, bias_included)
 
     # Create a DPMCC instance with the calculated hidden width
     dpmcc = DPMCC(
         n_inputs=n_input,
-        n_dense_layers=reference_depth,
+        n_dense_layers=actual_depth,
         hidden_width=hidden_width,
         output_width=n_output,
         bias_included=bias_included,

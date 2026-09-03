@@ -1,7 +1,7 @@
 """Run the first end-to-end noiseless VQC experiment.
 
 Initial restriction:
-    Two Moons + VQC + no noise + one seed
+    HTRU2 + VQC + no noise + one seed
 """
 
 from pathlib import Path
@@ -9,6 +9,7 @@ import sys
 
 from isoduration import format_duration
 import numpy as np
+from src.data.preprocessing import map_features_to_angles 
 
 
 # Allow the script to import src/ when executed from experiments/.
@@ -44,10 +45,10 @@ EXPERIMENT_CONFIG_PATH = (
 )
 
 
-def load_training_data(
+def load_all_data(
     dataset_name: str,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Load the processed training split for an experiment."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Load the processed data for an experiment."""
     processed_directory = (
         PROJECT_ROOT
         / "data"
@@ -59,10 +60,28 @@ def load_training_data(
         processed_directory
         / "X_train.npy"
     )
+    X_val_path = (
+        processed_directory
+        / "X_val.npy"
+    )
+    X_test_path = (
+        processed_directory
+        / "X_test.npy"
+    )
+
     y_train_path = (
         processed_directory
         / "y_train.npy"
     )
+    y_val_path = (
+        processed_directory
+        / "y_val.npy"
+    )
+    y_test_path = (
+        processed_directory
+        / "y_test.npy"
+    )
+
 
     if not X_train_path.exists():
         raise FileNotFoundError(
@@ -77,7 +96,11 @@ def load_training_data(
         )
 
     X_train = np.load(X_train_path)
+    X_val = np.load(X_val_path)
+    X_test = np.load(X_test_path)
     y_train = np.load(y_train_path)
+    y_val = np.load(y_val_path)
+    y_test = np.load(y_test_path)
 
     if X_train.ndim != 2:
         raise ValueError(
@@ -105,6 +128,8 @@ def load_training_data(
             "y_train contains non-finite values."
         )
 
+    X_train, X_val, X_test = map_features_to_angles(X_train, X_val, X_test)
+
     if np.any(X_train < -np.pi) or np.any(X_train > np.pi):
         raise ValueError(
             "The VQC training features must lie inside "
@@ -112,7 +137,7 @@ def load_training_data(
             "during preprocessing."
         )
 
-    return X_train, y_train
+    return X_train, X_val, X_test, y_train, y_val, y_test
 
 
 def main() -> None:
@@ -147,7 +172,7 @@ def main() -> None:
             "noiseless execution."
         )
 
-    X_train, y_train = load_training_data(
+    X_train, X_val, X_test, y_train, y_val, y_test = load_all_data(
         dataset_name
     )
 

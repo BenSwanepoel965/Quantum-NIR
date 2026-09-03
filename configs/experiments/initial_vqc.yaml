@@ -1,12 +1,12 @@
 experiment:
   name: initial_vqc
-  dataset: two_moons
+  dataset: htru2
   model: vqc
   noise: none
   classical_comparator: dpmcc # or set to null if no classical model is to be used
 
 model_parameters:
-  depth: 2
+  depth: 1
 
 optimisation:
   name: adam
