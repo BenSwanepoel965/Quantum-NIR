@@ -142,12 +142,15 @@ def load_all_data(
 
 def main() -> None:
     """Execute the initial noiseless VQC training run."""
+    print("Running the initial noiseless VQC experiment...")
     model_config = load_yaml_config(
         MODEL_CONFIG_PATH
     )
     experiment_config = load_yaml_config(
         EXPERIMENT_CONFIG_PATH
     )
+
+    print("Loaded model configuration.")
 
     model_settings = model_config["model"]
     experiment_settings = experiment_config["experiment"]
@@ -180,8 +183,16 @@ def main() -> None:
         y_train
     )
 
-    n_qubits = X_train.shape[1]
+    y_test_quantum = convert_binary_labels(
+        y_test
+    )
+
+    print("Dataset loaded and preprocessed.")
+
+    n_qubits = X_test.shape[1]
     depth = model_parameters["depth"]
+    print(f"Number of qubits: {n_qubits}")
+    print(f"Depth: {depth}")
     output_wire = model_settings["output_wire"]
 
     seed = initialisation["seed"]
@@ -203,21 +214,27 @@ def main() -> None:
         output_wire=output_wire,
     )
 
+    print("Variational quantum circuit created.")
+
     optimiser = create_optimiser(
         name=optimizer_name,
         learning_rate=learning_rate,
     )
 
+    print("Optimiser created.")
+
     result = train(
         model=vqc,
         weights=initial_parameters,
-        x_train=X_train,
-        y_train=y_train_quantum,
+        x_train=X_test,
+        y_train=y_test_quantum,
         optimiser=optimiser,
         epochs=epochs,
         verbose=True,
         log_every=10,
     )
+
+    print("Training completed.")
 
     initial_loss = result.history["loss"][0]
     final_loss = result.history["loss"][-1]
@@ -230,7 +247,7 @@ def main() -> None:
     final_predictions = predict_batch(
         vqc,
         result.weights,
-        X_train,
+        X_test,
     )
 
     predicted_labels = np.where(
@@ -241,30 +258,32 @@ def main() -> None:
 
     training_accuracy = np.mean(
         predicted_labels
-        == np.asarray(y_train_quantum)
+        == np.asarray(y_test_quantum)
     )
 
     print()
     print("Initial noiseless VQC experiment")
+    print("this time using a lightning.qubit device with the adjoint differentiation method")
+    print("using the test dataset to train on in this scenario to investigate the speed up of using a smaller dataset: 60% -> 20%")
     print("--------------------------------")
-    print(f"Dataset:              {dataset_name}")
-    print(f"Model:                {model_name}")
-    print(f"Noise:                {noise_name}")
-    print(f"Training samples:     {X_train.shape[0]}")
-    print(f"Number of features:   {X_train.shape[1]}")
-    print(f"Number of qubits:     {n_qubits}")
-    print(f"Circuit depth:        {depth}")
-    print(f"Parameter count:      {result.weights.size}")
-    print(f"Initialisation seed:  {seed}")
-    print(f"Initial variance:     {variance}")
-    print(f"Optimizer:            {optimizer_name}")
-    print(f"Learning rate:        {learning_rate}")
-    print(f"Epochs:               {epochs}")
-    print(f"Initial loss:         {initial_loss:.6f}")
-    print(f"Final loss:           {final_loss:.6f}")
-    print(f"Training accuracy:    {training_accuracy:.4f}")
-    print(f"Parameters changed:   {parameters_changed}")
-    print(f"Loss decreased:       {final_loss < initial_loss}")
+    print(f"Dataset:                                {dataset_name}")
+    print(f"Model:                                  {model_name}")
+    print(f"Noise:                                  {noise_name}")
+    print(f"Training (from test set) samples:       {X_test.shape[0]}")
+    print(f"Number of features:                     {X_test.shape[1]}")
+    print(f"Number of qubits:                       {n_qubits}")
+    print(f"Circuit depth:                          {depth}")
+    print(f"Parameter count:                        {result.weights.size}")
+    print(f"Initialisation seed:                    {seed}")
+    print(f"Initial variance:                       {variance}")
+    print(f"Optimizer:                              {optimizer_name}")
+    print(f"Learning rate:                          {learning_rate}")
+    print(f"Epochs:                                 {epochs}")
+    print(f"Initial loss:                           {initial_loss:.6f}")
+    print(f"Final loss:                             {final_loss:.6f}")
+    print(f"Training accuracy:                      {training_accuracy:.4f}")
+    print(f"Parameters changed:                     {parameters_changed}")
+    print(f"Loss decreased:                         {final_loss < initial_loss}")
     print()
 
 

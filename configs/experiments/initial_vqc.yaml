@@ -6,7 +6,7 @@ experiment:
   classical_comparator: dpmcc # or set to null if no classical model is to be used
 
 model_parameters:
-  depth: 1
+  depth: 7
 
 optimisation:
   name: adam

@@ -25,7 +25,7 @@ def create_vqc(n_qubits, device=None, output_wire=0):
         raise ValueError(f"Output wire must be between 0 and {n_qubits - 1}; received {output_wire}.")
 
     if device is None:
-        device = qml.device("default.qubit", wires=n_qubits)
+        device = qml.device("lightning.qubit", wires=n_qubits)
     elif len(device.wires) != n_qubits:
         raise ValueError(
             "The device wire count must match n_qubits."
@@ -43,4 +43,4 @@ def create_vqc(n_qubits, device=None, output_wire=0):
         # Perform the output measurement on the specified wire
         return output_measurement(output_wire=output_wire)
 
-    return qml.QNode(vqc_circuit, device, interface="autograd", diff_method="best")
+    return qml.QNode(vqc_circuit, device, interface="autograd", diff_method="adjoint")
