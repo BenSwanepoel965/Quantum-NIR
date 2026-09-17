@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from sklearn.metrics import average_precision_score
 
 
 def prepare_scores(scores: ArrayLike) -> NDArray[np.float64]:
@@ -246,6 +247,8 @@ def evaluate_binary_classifier(
     else:
         auc = float("nan")
 
+    average_precision = float(average_precision_score(prepared_targets, prepared_scores))
+
     return {
         "accuracy": accuracy,
         "precision": precision,
@@ -257,6 +260,7 @@ def evaluate_binary_classifier(
         "roc_auc": auc,
         "matthews_correlation_coefficient": mcc,
         "mse": classification_mse(prepared_scores, prepared_targets),
+        "average_precision": average_precision,
         **counts,
     }
 
