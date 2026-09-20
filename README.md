@@ -5,7 +5,7 @@ This project investigates whether noise can act as a useful form of regularisati
 - **Shifted data noise:** controlled perturbations or distribution shifts applied to the input data.
 - **Quantum environment noise:** noise introduced through the simulated quantum execution environment.
 
-The repository is being developed in stages so that the data, classical and quantum baselines, noise experiments, and final comparisons remain reproducible. The data pipeline, reusable quantum circuit components, first noiseless VQC workflow, and a parameter-matched classical comparator are now in place.
+The repository is being developed in stages so that the data, classical and quantum baselines, noise experiments, and final comparisons remain reproducible. The data pipeline, reusable quantum circuit components, first noiseless VQC workflow, parameter-matched classical comparator, and initial evaluation and experiment-tracking infrastructure are now in place.
 
 ## Current progress
 
@@ -42,7 +42,7 @@ The DPMCC is derived from the selected VQC experiment rather than assigned an un
 - Uses seeded Glorot initialisation and tanh activations, including a single tanh output compatible with the VQC's `[-1, 1]` prediction range.
 - Reuses the experiment's optimiser, learning rate, epoch count, and initialisation seed.
 
-The comparator is trained on the same processed training split and evaluated on the training, validation, and test splits. Shared evaluation utilities report confusion counts, accuracy, precision, recall/sensitivity, specificity, F1 score, balanced accuracy, ROC-AUC, Matthews correlation coefficient, and mean-squared error. Training-to-validation and training-to-test accuracy and loss gaps are also reported to contextualise generalisation.
+The comparator is trained on the same processed training split and evaluated on the training, validation, and test splits. Shared evaluation utilities report confusion counts, accuracy, precision, recall/sensitivity, specificity, F1 score, balanced accuracy, ROC-AUC, average precision, Matthews correlation coefficient, and mean-squared error. Training-to-validation and training-to-test accuracy and loss gaps are also reported to contextualise generalisation.
 
 ### Quantum circuit components
 
@@ -62,7 +62,7 @@ Angle encoding expects its input features to have already been mapped to `[-pi, 
 
 ### Noiseless VQC and training
 
-A configurable VQC is now implemented in `src/models/quantum/vqc.py`. It assembles the angle encoder, repeated variational ansatz, and Pauli-Z output measurement into a differentiable PennyLane QNode. The implementation supports a supplied PennyLane device, validates qubit and wire settings, and works with both pure-state and mixed-state simulators.
+A configurable VQC is now implemented in `src/models/quantum/vqc.py`. It assembles the angle encoder, repeated variational ansatz, and Pauli-Z output measurement into a differentiable PennyLane QNode. The current noiseless default uses PennyLane's `lightning.qubit` simulator with adjoint differentiation for faster execution, while still allowing a compatible device with the correct wire count to be supplied.
 
 The initial training software adds:
 
@@ -73,9 +73,25 @@ The initial training software adds:
 - Loss history, per-epoch timing, total runtime, progress logging, and estimated time remaining.
 - A structured training result containing the final weights, history, and runtime.
 
-The first end-to-end baseline runner is configured for the two-moons dataset, a depth-two VQC, Adam optimisation, 100 epochs, one seed, and noiseless simulation. It currently reports training loss, training accuracy, and basic optimisation checks.
+The current end-to-end baseline configuration targets HTRU2 with a depth-seven VQC, Adam optimisation, 100 epochs, one seed, and noiseless simulation. As a temporary runtime investigation, the runner trains on the smaller test partition rather than the full training partition and reports loss, accuracy, parameter changes, and basic optimisation checks. This speed-focused run is not treated as a final generalisation experiment.
 
-A separate overfit diagnostic deliberately trains the standard VQC on a deterministic, balanced subset containing two samples from each two-moons class. Its purpose is to confirm that the complete model and training pipeline has enough capacity to fit a very small dataset, rather than to measure generalisation. It compares tiny-set and test performance, reports the accuracy and loss gaps, and plots the training-loss curve. Broader validation/test evaluation, repeated seeds, saved experiment results, QCNN training, and noise interventions remain later work.
+A separate overfit diagnostic deliberately trains the standard VQC on a deterministic, balanced subset containing two samples from each two-moons class. Its purpose is to confirm that the complete model and training pipeline has enough capacity to fit a very small dataset, rather than to measure generalisation. It compares tiny-set and test performance, reports the accuracy and loss gaps, and plots the training-loss curve. Full multi-seed baseline execution, complete integration of the new evaluation and persistence tools, QCNN training, and noise interventions remain later work.
+
+### Evaluation and experiment tracking
+
+This phase adds the first dedicated infrastructure for analysing generalisation, trainability, and repeatability across future experimental runs.
+
+Generalisation utilities now support:
+
+- Training-to-test accuracy and loss gaps.
+- Signed prediction margins and their distribution summaries.
+- Aggregation of metrics across runs using means, medians, standard deviations, ranges, and approximate 95% confidence intervals.
+- Prediction-score and class-assignment stability across seeds.
+- Paired comparisons between matched seeds, including improvement, worsening, and tie fractions.
+
+Trainability utilities now measure gradient norms, RMS values, magnitudes, extrema, and variance; parameter-update magnitudes; loss reduction and per-epoch progress; and convergence or plateau behaviour. The quantum training loop records gradient and update histories, can retain selected full training snapshots, and can capture the final gradient.
+
+The persistence layer provides atomic saving for histories, snapshots, checkpoints, and JSON metadata. Checkpoints contain model parameters, optimiser state, completed epoch, training history, and Python and NumPy random states so a trusted run can be resumed. Environment metadata records Python, platform, package versions, the Git commit and branch, and the working-tree status. Generated run artefacts are stored below `results/<run_id>/` and remain excluded from version control.
 
 ## Project trajectory
 
@@ -86,9 +102,10 @@ The work is organised around the following progression:
 3. **Reusable quantum components** - establish encoding, variational layers, entanglement, measurement, and parameter utilities. Complete.
 4. **Initial noiseless VQC** - assemble, train, and diagnose the first VQC without experimental noise. The initial workflow and tiny-dataset overfit check are implemented; broader VQC evaluation remains in progress.
 5. **Classical contextualisation** - implement a parameter-matched dense neural network and shared classification metrics for comparison with the quantum models. Complete.
-6. **QCNN baseline** - implement and evaluate the noiseless QCNN architecture.
-7. **Noise experiments** - introduce controlled shifted data noise and quantum environment noise.
-8. **Regularisation analysis** - compare generalisation, robustness, and model behaviour across classical and quantum architectures and noise conditions.
+6. **Evaluation infrastructure** - establish generalisation, trainability, multi-run comparison, metadata, snapshots, and resumable checkpointing. The initial implementation is in place and is being integrated into the experiment runners.
+7. **QCNN baseline** - implement and evaluate the noiseless QCNN architecture.
+8. **Noise experiments** - introduce controlled shifted data noise and quantum environment noise.
+9. **Regularisation analysis** - compare generalisation, robustness, and model behaviour across classical and quantum architectures and noise conditions.
 
 The later stages are planned work and will be documented as they are implemented.
 
@@ -114,7 +131,7 @@ Install the project dependencies:
 python -m pip install -r requirements.txt
 ```
 
-The main dependencies currently include NumPy, pandas, SciPy, scikit-learn, Matplotlib, TensorFlow, PennyLane, PyYAML, Jupyter, and pytest.
+The main dependencies currently include NumPy, pandas, SciPy, scikit-learn, Matplotlib, TensorFlow, PennyLane, PyYAML, Jupyter, and pytest. `requirements-lock.txt` records the exact package versions from the current development environment for more tightly controlled reproduction.
 
 ## Running the data pipeline
 
@@ -163,7 +180,7 @@ First generate the processed data with the data-validation script. The runner ve
 python experiments/03_noiseless_quantum_baselines.py
 ```
 
-The initial experiment reads `configs/models/vqc.yaml` and `configs/experiments/initial_vqc.yaml`. These files control the circuit output, ansatz depth, optimiser, learning rate, epoch count, parameter variance, and random seed.
+The initial experiment reads `configs/models/vqc.yaml` and `configs/experiments/initial_vqc.yaml`. These files control the circuit output, ansatz depth, optimiser, learning rate, epoch count, parameter variance, and random seed. A run-specific directory is created below `results/`, with metadata written before training and marked as completed afterward.
 
 ### Running the VQC overfit diagnostic
 
@@ -183,7 +200,7 @@ Run the complete automated test suite from the repository root:
 python -m pytest
 ```
 
-The tests cover dataset generation and loading, preprocessing and persistence, feature-to-angle mapping, classical model specification and construction, shared classification metrics, circuit construction, VQC behaviour, parameter utilities, classical and quantum optimisation and training, valid quantum outputs, and differentiability. The current suite contains 205 tests.
+The tests cover dataset generation and loading, preprocessing and persistence, feature-to-angle mapping, classical model specification and construction, classification and generalisation metrics, trainability diagnostics, run metadata and persistence, circuit construction, VQC behaviour, parameter utilities, classical and quantum optimisation and training, valid quantum outputs, and differentiability. The current suite contains 310 tests.
 
 ## Configuration
 
@@ -223,7 +240,9 @@ Quantum-NIR/
 |   |   |-- preprocessing.py      # Splitting, scaling, and validation
 |   |   `-- synthetic.py          # Synthetic dataset generation
 |   |-- evaluation/
-|   |   `-- classification.py     # Shared binary-classification metrics
+|   |   |-- classification.py     # Shared binary-classification metrics
+|   |   |-- generalisation.py     # Gaps, margins, stability, and comparisons
+|   |   `-- trainability.py       # Gradient, update, loss, and convergence metrics
 |   |-- models/
 |   |   |-- classical/
 |   |   |   `-- dpmcc.py          # Parameter-matched dense comparator
@@ -233,22 +252,31 @@ Quantum-NIR/
 |   |       `-- vqc.py            # Configurable PennyLane VQC
 |   |-- training/
 |   |   |-- optimisation.py       # Classical and quantum optimisers
+|   |   |-- persistence.py        # Histories, snapshots, and checkpoints
 |   |   `-- trainer.py            # Classical and quantum training loops
 |   `-- utils/
-|       `-- io.py                 # YAML and NumPy persistence utilities
+|       |-- io.py                 # YAML and NumPy persistence utilities
+|       `-- metadata.py           # Environment and Git metadata collection
 |-- tests/
 |   |-- test_classical_models.py  # DPMCC and evaluation tests
 |   |-- test_data.py              # Data-pipeline tests
+|   |-- test_generalisation.py    # Generalisation metric tests
+|   |-- test_metadata.py          # Run metadata tests
+|   |-- test_persistence.py       # Artefact and checkpoint tests
 |   |-- test_quantum_models.py    # VQC model tests
 |   |-- test_quantum_components.py # Circuit-component tests
+|   |-- test_trainability.py      # Trainability metric tests
 |   `-- test_training.py          # Optimisation and training tests
 |-- .gitignore
 |-- README.md
+|-- requirements-lock.txt         # Development environment snapshot
 `-- requirements.txt
 ```
 
 ## Reproducibility
 
-Dataset generation and splitting use fixed seeds from the YAML configurations. Scaling and angle mapping are fitted exclusively on the training data to prevent information leakage. The validation script also reruns preprocessing and reloads saved outputs to confirm that results are reproducible and persist correctly. Quantum parameters can likewise be initialised reproducibly from an explicit seed and variance, while the Keras comparator uses the same experiment seed for model initialisation. Identical initial conditions therefore support repeatable classical and quantum training comparisons.
+Dataset generation and splitting use fixed seeds from the YAML configurations. Scaling and angle mapping are fitted exclusively on the training data to prevent information leakage. The validation script also reruns preprocessing and reloads saved outputs to confirm that results are reproducible and persist correctly. Quantum parameters can likewise be initialised reproducibly from an explicit seed and variance, while the Keras comparator uses the same experiment seed for model initialisation.
+
+Run metadata links results to their software versions, repository state, configuration, dataset, simulator, and training settings. Atomic artefact writes reduce the risk of replacing a valid file with an incomplete one, while checkpoints preserve optimiser and random-generator state for deterministic continuation. Cross-run summaries and paired comparisons are designed to use matched seeds when evaluating future noise conditions.
 
 This README will continue to evolve with the model implementations and experimental results.

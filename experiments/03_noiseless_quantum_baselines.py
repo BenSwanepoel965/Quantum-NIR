@@ -6,10 +6,15 @@ Initial restriction:
 
 from pathlib import Path
 import sys
-
+from datetime import datetime, timezone
 from isoduration import format_duration
 import numpy as np
-from src.data.preprocessing import map_features_to_angles 
+
+from src.data.preprocessing import map_features_to_angles
+from src.training.persistence import create_run_directory, save_metadata
+from src.utils.metadata import (
+    collect_environment_metadata,
+)
 
 
 # Allow the script to import src/ when executed from experiments/.
@@ -43,6 +48,53 @@ EXPERIMENT_CONFIG_PATH = (
     / "experiments"
     / "initial_vqc.yaml"
 )
+
+def build_run_metadata(run_id: str,dataset_name: str,x_train: np.ndarray,depth: int,number_of_qubits: int,seed: int,split_seed: int,optimiser,learning_rate: float,epochs: int,device_name: str,diff_method: str,shots: int | None,snapshot_every: int,) -> dict:
+    """Build the metadata known before training begins."""
+
+    return {
+        "run": {
+            "run_id": run_id,
+            "status": "running",
+            "seed": seed,
+            "start_time_utc": datetime.now(
+                timezone.utc
+            ).isoformat(),
+        },
+        "dataset": {
+            "name": dataset_name,
+            "training_samples": int(
+                x_train.shape[0]
+            ),
+            "number_of_features": int(
+                x_train.shape[1]
+            ),
+            "split_seed": split_seed,
+        },
+        "model": {
+            "type": "vqc",
+            "qubits": number_of_qubits,
+            "depth": depth,
+            "encoding": "angle",
+            "ansatz": "rz_ry_ring",
+            "measurement": "PauliZ(0)",
+        },
+        "quantum_backend": {
+            "device": device_name,
+            "differentiation_method": diff_method,
+            "shots": shots,
+            "noise_type": None,
+            "noise_strength": 0.0,
+        },
+        "training": {
+            "optimiser": type(optimiser).__name__,
+            "learning_rate": learning_rate,
+            "epochs_requested": epochs,
+            "snapshot_every": snapshot_every,
+            "capture_final_gradient": True,
+        },
+        "environment": collect_environment_metadata(),
+    }
 
 
 def load_all_data(
@@ -223,6 +275,38 @@ def main() -> None:
 
     print("Optimiser created.")
 
+    run_id = (
+        f"{dataset_name}_vqc_"
+        f"depth{depth}_seed{seed}"
+    )
+
+    run_directory = create_run_directory(
+        base_directory="results",
+        run_id=run_id,
+    )
+
+    metadata = build_run_metadata(
+        run_id=run_id,
+        dataset_name=dataset_name,
+        x_train=X_test,
+        depth=depth,
+        number_of_qubits=n_qubits,
+        seed=seed,
+        split_seed=initialisation["split_seed"],
+        optimiser=optimiser,
+        learning_rate=learning_rate,
+        epochs=epochs,
+        device_name=model_settings["device"],
+        diff_method=model_settings["diff_method"],
+        shots=model_settings["shots"],
+        snapshot_every=training["snapshot_every"],
+    )
+
+    save_metadata(
+        run_directory=run_directory,
+        metadata=metadata,
+    )
+
     result = train(
         model=vqc,
         weights=initial_parameters,
@@ -233,6 +317,9 @@ def main() -> None:
         verbose=True,
         log_every=10,
     )
+
+    metadata["run"]["status"] = "completed"
+    save_metadata(run_directory, metadata)
 
     print("Training completed.")
 

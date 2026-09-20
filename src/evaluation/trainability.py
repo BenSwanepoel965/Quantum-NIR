@@ -1,7 +1,6 @@
 import numpy as np
 from dataclasses import dataclass
 
-
 @dataclass
 class GradientMetrics:
     norm: float
@@ -10,6 +9,7 @@ class GradientMetrics:
     minimum: float
     maximum: float
     maximum_absolute: float
+    variance: float
 
 @dataclass
 class WeightUpdateMetrics:
@@ -84,6 +84,7 @@ def calculate_gradient_metrics(gradient) -> GradientMetrics:
     minimum = np.min(gradient_vector)
     maximum = np.max(gradient_vector)
     maximum_absolute = np.max(np.abs(gradient_vector))
+    variance = np.var(gradient_vector)
 
     return GradientMetrics(
         norm=float(norm),
@@ -92,6 +93,7 @@ def calculate_gradient_metrics(gradient) -> GradientMetrics:
         minimum=float(minimum),
         maximum=float(maximum),
         maximum_absolute=float(maximum_absolute),
+        variance=float(variance)
     )
 
 def calc_weight_update_metrics(previous_weights, current_weights) -> WeightUpdateMetrics:

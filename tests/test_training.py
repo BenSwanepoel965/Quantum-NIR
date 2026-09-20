@@ -1204,3 +1204,815 @@ def test_train_classical_rejects_non_integer_epochs(
             epochs=invalid_epochs,
             verbose=False,
         )
+
+# ---------------------------------------------------------------------------
+# Trainability recording and snapshot tests
+# ---------------------------------------------------------------------------
+
+from src.training.trainer import (
+    TrainingSnapshot,
+    _resolve_snapshot_epochs,
+)
+
+
+def make_quantum_recording_test_inputs():
+    """Create a small deterministic training problem."""
+
+    x_train = pnp.array(
+        [
+            [-1.0],
+            [1.0],
+        ],
+        requires_grad=False,
+    )
+
+    y_train = pnp.array(
+        [-1.0, 1.0],
+        requires_grad=False,
+    )
+
+    initial_parameters = pnp.array(
+        [0.0],
+        requires_grad=True,
+    )
+
+    optimiser = create_optimiser(
+        name="gradient_descent",
+        learning_rate=0.1,
+    )
+
+    return (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Snapshot schedule tests
+# ---------------------------------------------------------------------------
+
+
+def test_snapshot_schedule_includes_initial_and_final_epochs():
+    selected_epochs = _resolve_snapshot_epochs(
+        epochs=10,
+        snapshot_every=None,
+        snapshot_epochs=None,
+    )
+
+    assert selected_epochs == {0,1, 10}
+
+
+def test_snapshot_schedule_includes_periodic_epochs():
+    selected_epochs = _resolve_snapshot_epochs(
+        epochs=10,
+        snapshot_every=3,
+        snapshot_epochs=None,
+    )
+
+    assert selected_epochs == {
+        0,
+        1,
+        3,
+        6,
+        9,
+        10,
+    }
+
+
+def test_snapshot_schedule_includes_manual_epochs():
+    selected_epochs = _resolve_snapshot_epochs(
+        epochs=10,
+        snapshot_every=None,
+        snapshot_epochs={1, 4, 7},
+    )
+
+    assert selected_epochs == {
+        0,
+        1,
+        4,
+        7,
+        10,
+    }
+
+
+def test_snapshot_schedule_combines_periodic_and_manual_epochs():
+    selected_epochs = _resolve_snapshot_epochs(
+        epochs=10,
+        snapshot_every=4,
+        snapshot_epochs={1, 5},
+    )
+
+    assert selected_epochs == {
+        0,
+        1,
+        4,
+        5,
+        8,
+        10,
+    }
+
+
+@pytest.mark.parametrize(
+    "invalid_snapshot_every",
+    [
+        0,
+        -1,
+        -10,
+    ],
+)
+def test_snapshot_schedule_rejects_non_positive_interval(
+    invalid_snapshot_every,
+):
+    with pytest.raises(ValueError):
+        _resolve_snapshot_epochs(
+            epochs=10,
+            snapshot_every=invalid_snapshot_every,
+            snapshot_epochs=None,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_snapshot_every",
+    [
+        True,
+        1.5,
+        "5",
+    ],
+)
+def test_snapshot_schedule_rejects_non_integer_interval(
+    invalid_snapshot_every,
+):
+    with pytest.raises(TypeError):
+        _resolve_snapshot_epochs(
+            epochs=10,
+            snapshot_every=invalid_snapshot_every,
+            snapshot_epochs=None,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_epoch",
+    [
+        -1,
+        11,
+    ],
+)
+def test_snapshot_schedule_rejects_out_of_range_epoch(
+    invalid_epoch,
+):
+    with pytest.raises(ValueError):
+        _resolve_snapshot_epochs(
+            epochs=10,
+            snapshot_every=None,
+            snapshot_epochs={invalid_epoch},
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_epoch",
+    [
+        True,
+        1.5,
+        "5",
+    ],
+)
+def test_snapshot_schedule_rejects_non_integer_epoch(
+    invalid_epoch,
+):
+    with pytest.raises(TypeError):
+        _resolve_snapshot_epochs(
+            epochs=10,
+            snapshot_every=None,
+            snapshot_epochs={invalid_epoch},
+        )
+
+
+# ---------------------------------------------------------------------------
+# TrainingResult and history tests
+# ---------------------------------------------------------------------------
+
+
+def test_training_result_contains_snapshots_and_metadata():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=3,
+        snapshot_every=2,
+        capture_final_gradient=False,
+    )
+
+    assert isinstance(result, TrainingResult)
+    assert isinstance(result.snapshots, dict)
+    assert isinstance(result.metadata, dict)
+
+
+def test_trainability_history_has_expected_lengths():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    epochs = 4
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        capture_final_gradient=False,
+    )
+
+    assert len(result.history["loss"]) == epochs + 1
+    assert (
+        len(result.history["epoch_time_seconds"])
+        == epochs
+    )
+
+    trainability_history_names = [
+        "gradient_norm",
+        "gradient_rms",
+        "gradient_mean_absolute",
+        "gradient_minimum",
+        "gradient_maximum",
+        "gradient_maximum_absolute",
+        "gradient_variance",
+        "update_norm",
+        "update_rms",
+        "update_mean_absolute",
+        "update_maximum_absolute",
+    ]
+
+    for history_name in trainability_history_names:
+        assert history_name in result.history
+        assert len(result.history[history_name]) == epochs
+        assert np.all(
+            np.isfinite(result.history[history_name])
+        )
+
+
+def test_initial_gradient_metrics_are_correct():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=1,
+        capture_final_gradient=False,
+    )
+
+    # For this test problem:
+    #
+    #     L(w) = (w - 1)^2
+    #
+    # and therefore dL/dw = -2 at w = 0.
+    assert result.history["gradient_norm"][0] == pytest.approx(
+        2.0
+    )
+    assert result.history["gradient_rms"][0] == pytest.approx(
+        2.0
+    )
+    assert result.history[
+        "gradient_mean_absolute"
+    ][0] == pytest.approx(2.0)
+
+    assert result.history["gradient_minimum"][0] == pytest.approx(
+        -2.0
+    )
+    assert result.history["gradient_maximum"][0] == pytest.approx(
+        -2.0
+    )
+    assert result.history[
+        "gradient_maximum_absolute"
+    ][0] == pytest.approx(2.0)
+
+    assert result.history[
+        "gradient_variance"
+    ][0] == pytest.approx(0.0)
+
+
+def test_first_weight_update_metrics_are_correct():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=1,
+        capture_final_gradient=False,
+    )
+
+    # Gradient descent with learning rate 0.1 and gradient -2
+    # moves the weight from 0.0 to 0.2.
+    expected_update = 0.2
+
+    assert result.history["update_norm"][0] == pytest.approx(
+        expected_update
+    )
+    assert result.history["update_rms"][0] == pytest.approx(
+        expected_update
+    )
+    assert result.history[
+        "update_mean_absolute"
+    ][0] == pytest.approx(expected_update)
+    assert result.history[
+        "update_maximum_absolute"
+    ][0] == pytest.approx(expected_update)
+
+
+# ---------------------------------------------------------------------------
+# Raw snapshot tests
+# ---------------------------------------------------------------------------
+
+
+def test_training_captures_expected_snapshot_epochs():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=5,
+        snapshot_every=2,
+        capture_final_gradient=False,
+    )
+
+    assert set(result.snapshots.keys()) == {
+        0,
+        1,
+        2,
+        4,
+        5,
+    }
+
+
+def test_initial_snapshot_contains_initial_state():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=2,
+        snapshot_every=1,
+        capture_final_gradient=False,
+    )
+
+    initial_snapshot = result.snapshots[0]
+
+    assert isinstance(
+        initial_snapshot,
+        TrainingSnapshot,
+    )
+    assert initial_snapshot.epoch == 0
+    assert initial_snapshot.loss == pytest.approx(1.0)
+
+    np.testing.assert_allclose(
+        initial_snapshot.weights,
+        np.array([0.0]),
+    )
+
+    np.testing.assert_allclose(
+        initial_snapshot.gradients,
+        np.array([-2.0]),
+    )
+
+
+def test_snapshot_loss_matches_loss_history():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=4,
+        snapshot_every=1,
+        capture_final_gradient=True,
+    )
+
+    for epoch, snapshot in result.snapshots.items():
+        assert snapshot.loss == pytest.approx(
+            result.history["loss"][epoch]
+        )
+
+
+def test_final_snapshot_contains_final_weights():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    epochs = 4
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        snapshot_every=2,
+        capture_final_gradient=False,
+    )
+
+    final_snapshot = result.snapshots[epochs]
+
+    np.testing.assert_allclose(
+        final_snapshot.weights,
+        result.weights,
+    )
+
+    assert final_snapshot.loss == pytest.approx(
+        result.history["loss"][-1]
+    )
+
+
+def test_final_gradient_can_be_disabled():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    epochs = 3
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        capture_final_gradient=False,
+    )
+
+    assert result.snapshots[epochs].gradients is None
+    assert (
+        result.metadata["final_gradient_captured"]
+        is False
+    )
+
+
+def test_final_gradient_is_captured_when_enabled():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    epochs = 3
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        capture_final_gradient=True,
+    )
+
+    final_snapshot = result.snapshots[epochs]
+
+    assert final_snapshot.gradients is not None
+    assert np.all(
+        np.isfinite(final_snapshot.gradients)
+    )
+    assert (
+        result.metadata["final_gradient_captured"]
+        is True
+    )
+
+
+def test_snapshot_arrays_do_not_share_memory():
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=3,
+        snapshot_every=1,
+        capture_final_gradient=True,
+    )
+
+    initial_snapshot = result.snapshots[0]
+    final_snapshot = result.snapshots[3]
+
+    assert not np.shares_memory(
+        initial_snapshot.weights,
+        result.weights,
+    )
+
+    assert not np.shares_memory(
+        final_snapshot.weights,
+        result.weights,
+    )
+
+    assert not np.shares_memory(
+        initial_snapshot.weights,
+        final_snapshot.weights,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Gradient reuse tests
+# ---------------------------------------------------------------------------
+
+
+class RecordingGradientDescentOptimiser:
+    """Small optimiser that records the supplied gradient."""
+
+    def __init__(self, learning_rate: float):
+        self.learning_rate = learning_rate
+        self.received_gradients = []
+
+    def step(
+        self,
+        objective,
+        parameters,
+        grad_fn=None,
+    ):
+        assert grad_fn is not None
+
+        gradient = grad_fn(parameters)
+
+        self.received_gradients.append(
+            np.array(
+                gradient,
+                dtype=float,
+                copy=True,
+            )
+        )
+
+        return parameters - self.learning_rate * gradient
+
+
+def test_recorded_gradient_is_supplied_to_optimiser():
+    x_train = pnp.array(
+        [
+            [-1.0],
+            [1.0],
+        ],
+        requires_grad=False,
+    )
+
+    y_train = pnp.array(
+        [-1.0, 1.0],
+        requires_grad=False,
+    )
+
+    initial_parameters = pnp.array(
+        [0.0],
+        requires_grad=True,
+    )
+
+    optimiser = RecordingGradientDescentOptimiser(
+        learning_rate=0.1
+    )
+
+    epochs = 3
+
+    result = train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        snapshot_every=1,
+        capture_final_gradient=False,
+    )
+
+    assert len(optimiser.received_gradients) == epochs
+
+    for epoch in range(epochs):
+        np.testing.assert_allclose(
+            optimiser.received_gradients[epoch],
+            result.snapshots[epoch].gradients,
+        )
+
+
+def test_gradient_is_evaluated_once_per_update(
+    monkeypatch,
+):
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    original_grad = qml.grad
+    gradient_evaluations = 0
+
+    def counting_grad(*args, **kwargs):
+        nonlocal gradient_evaluations
+        gradient_evaluations += 1
+
+        return original_grad(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "src.training.trainer.qml.grad",
+        counting_grad,
+    )
+
+    epochs = 4
+
+    train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        capture_final_gradient=False,
+    )
+
+    assert gradient_evaluations == epochs
+
+
+def test_final_gradient_adds_one_gradient_evaluation(
+    monkeypatch,
+):
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    original_grad = qml.grad
+    gradient_evaluations = 0
+
+    def counting_grad(*args, **kwargs):
+        nonlocal gradient_evaluations
+        gradient_evaluations += 1
+
+        return original_grad(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "src.training.trainer.qml.grad",
+        counting_grad,
+    )
+
+    epochs = 4
+
+    train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=epochs,
+        capture_final_gradient=True,
+    )
+
+    assert gradient_evaluations == epochs + 1
+
+
+# ---------------------------------------------------------------------------
+# Persistence-hook tests
+# ---------------------------------------------------------------------------
+
+
+def test_trainer_saves_at_checkpoint_interval(
+    monkeypatch,
+    tmp_path,
+):
+    (
+        x_train,
+        y_train,
+        initial_parameters,
+        optimiser,
+    ) = make_quantum_recording_test_inputs()
+
+    saved_history_epochs = []
+    saved_checkpoint_epochs = []
+    saved_snapshot_epochs = []
+
+    def fake_save_history(
+        run_directory,
+        history,
+    ):
+        saved_history_epochs.append(
+            len(history["loss"]) - 1
+        )
+
+    def fake_save_checkpoint(
+        run_directory,
+        parameters,
+        optimiser,
+        completed_epoch,
+        history,
+    ):
+        saved_checkpoint_epochs.append(
+            completed_epoch
+        )
+
+    def fake_save_snapshot(
+        run_directory,
+        snapshot,
+    ):
+        saved_snapshot_epochs.append(
+            snapshot.epoch
+        )
+
+    monkeypatch.setattr(
+        "src.training.trainer.save_history",
+        fake_save_history,
+    )
+    monkeypatch.setattr(
+        "src.training.trainer.save_checkpoint",
+        fake_save_checkpoint,
+    )
+    monkeypatch.setattr(
+        "src.training.trainer.save_snapshot",
+        fake_save_snapshot,
+    )
+
+    train(
+        model=simple_linear_model,
+        weights=initial_parameters,
+        x_train=x_train,
+        y_train=y_train,
+        optimiser=optimiser,
+        epochs=5,
+        snapshot_every=2,
+        capture_final_gradient=False,
+        run_directory=tmp_path,
+        checkpoint_every=2,
+    )
+
+    assert saved_history_epochs == [2, 4]
+    assert saved_checkpoint_epochs == [2, 4]
+
+    assert saved_snapshot_epochs == [
+        0,
+        1,
+        2,
+        4,
+        5,
+    ]
