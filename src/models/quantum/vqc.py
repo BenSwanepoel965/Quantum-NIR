@@ -6,7 +6,7 @@ from src.models.quantum.ansatze import (
     variational_ansatz,
 )
 
-def create_vqc(n_qubits, device=None, output_wire=0):
+def create_vqc(n_qubits, device=None, output_wire=0, diff_method=None):
     """Creates a variational quantum circuit (VQC) with angle encoding and a variational ansatz.
 
     Args:
@@ -31,6 +31,12 @@ def create_vqc(n_qubits, device=None, output_wire=0):
             "The device wire count must match n_qubits."
         )
 
+    if diff_method is None:
+        diff_method = "adjoint"
+    elif diff_method not in ["adjoint", "backprop", "parameter-shift", "finite-diff"]:
+        raise ValueError(
+            f"Invalid diff_method '{diff_method}'. Supported methods are 'adjoint', 'backprop', 'parameter-shift', and 'finite-diff'."
+        )
     wires=tuple(range(n_qubits))
 
     def vqc_circuit(weights, inputs):
@@ -43,4 +49,4 @@ def create_vqc(n_qubits, device=None, output_wire=0):
         # Perform the output measurement on the specified wire
         return output_measurement(output_wire=output_wire)
 
-    return qml.QNode(vqc_circuit, device, interface="autograd", diff_method="adjoint")
+    return qml.QNode(vqc_circuit, device, interface="autograd", diff_method=diff_method)

@@ -173,6 +173,7 @@ def test_vqc_supports_mixed_state_device():
     vqc = create_vqc(
         n_qubits=2,
         device=device,
+        diff_method="parameter-shift"
     )
 
     parameters = make_parameters(
@@ -211,6 +212,7 @@ def test_noiseless_devices_produce_equivalent_predictions():
     mixed_vqc = create_vqc(
         n_qubits=2,
         device=mixed_device,
+        diff_method="parameter-shift"
     )
 
     parameters = make_parameters(
