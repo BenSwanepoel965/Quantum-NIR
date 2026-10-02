@@ -41,6 +41,7 @@ htmlcov/
 outputs/
 results/
 checkpoints/
+figures/
 
 # IDE settings
 .idea/

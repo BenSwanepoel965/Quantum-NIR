@@ -1,0 +1,38 @@
+experiment:
+  name: initial_noiseless_htru2
+  output_directory: experiments/results/initial_noiseless_htru2
+  summary_file: experiments/results/initial_noiseless_htru2/summary.csv
+  skip_completed_runs: true
+
+data:
+  path: data/raw/htru2/HTRU_2.csv
+  label_column: -1
+  train_size: 50
+  validation_size: 200
+  test_size: 200
+  split_seed: 42
+  angle_clip: 3.0
+
+model:
+  n_qubits: 8
+  output_wire: 0
+  depths: [1, 2, 3, 4, 5]
+  seeds: [1, 2, 3, 4, 5]
+  device_name: lightning.qubit
+  diff_method: adjoint
+  shots: null
+  initialisation_variance: 0.01
+
+training:
+  optimiser: adam
+  learning_rate: 0.02
+  epochs: 400
+  snapshot_every: 5
+  checkpoint_every: 1
+  capture_final_gradient: false
+
+evaluation:
+  classification_threshold: 0.0
+  boundary_tolerance: 0.1
+  convergence_tolerance: 0.0001
+  convergence_patience: 4

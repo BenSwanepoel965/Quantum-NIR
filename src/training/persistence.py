@@ -96,6 +96,12 @@ def save_snapshot(
             snapshot.gradients
         )
 
+    for name in ("train_scores", "validation_scores"):
+        scores = getattr(snapshot, name, None)
+
+        if scores is not None:
+            arrays[name] = np.asarray(scores, dtype=float)
+
     _atomic_save_npz(path, **arrays)
 
 def save_checkpoint(

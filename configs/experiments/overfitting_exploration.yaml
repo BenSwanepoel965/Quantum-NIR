@@ -1,0 +1,62 @@
+# Noiseless screening study: identify reproducible overfitting before adding noise.
+# The new runner must expand train_sizes, training_sample_seeds, depths and seeds.
+# This configuration defines 3 x 3 x 3 x 2 = 54 runs.
+experiment:
+  name: overfitting_exploration
+  output_directory: experiments/results/overfitting_exploration
+  summary_file: experiments/results/overfitting_exploration/summary.csv
+  skip_completed_runs: true
+  # Run paths must include training size, training-sample seed, depth and model seed.
+  # Resume only compatible checkpoints from this experiment's output directory.
+
+data:
+  path: data/raw/htru2/HTRU_2.csv
+  label_column: -1
+  train_sizes: [20, 50, 100]
+  validation_size: 200
+  test_size: 200
+  # Reserve disjoint validation/test observations once, before sampling training data.
+  # Keep their observation indices fixed across every run in this screening study.
+  split_seed: 42
+  training_sample_seeds: [42, 43, 44]
+  # Draw stratified training subsets from the remaining pool; preserve natural imbalance.
+  # Reuse each subset across depths and initialisation seeds; report class counts.
+  # Fit scaling on each training subset only, then transform all three splits.
+  # Fixed holdout indices do not imply identical scaled values across training subsets.
+  angle_clip: 3.0
+
+model:
+  n_qubits: 8
+  output_wire: 0
+  # Depth 3 is the reference; depths 4 and 5 are the overfitting candidates.
+  depths: [3, 4, 5]
+  # Parameter-initialisation seeds, independent of the training-sample seeds above.
+  seeds: [1, 2]
+  device_name: lightning.qubit
+  diff_method: adjoint
+  shots: null
+  initialisation_variance: 0.01
+
+training:
+  optimiser: adam
+  learning_rate: 0.02
+  # Fixed screening budget; extend selected configurations to 400 epochs later.
+  epochs: 200
+  # Training loss/metrics every epoch, reusing one post-update score array.
+  # Validation metrics and weight/score snapshots at epoch 0, every 5 epochs and final.
+  evaluation_every: 5
+  checkpoint_every: 10
+  log_every: 10
+  capture_final_gradient: false
+  # Always save the final checkpoint, even when epochs is not a checkpoint multiple.
+
+evaluation:
+  # Match the trainer's current zero-threshold classification convention.
+  classification_threshold: 0.0
+  boundary_tolerance: 0.1
+  # These describe loss convergence; they do not enable early stopping.
+  convergence_tolerance: 0.0001
+  convergence_patience: 4
+  # Use validation for screening decisions; evaluate test data only at completion.
+  # Save continuous scores alongside weights for analysis without circuit replay.
+  # Prioritise MSE, balanced accuracy and minority-class recall over raw accuracy.
