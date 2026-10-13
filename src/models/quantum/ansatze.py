@@ -1,11 +1,13 @@
 """Reusable variational quantum-circuit components."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from numbers import Integral
 from typing import Any
 
 import numpy as np
 import pennylane as qml
+
+from src.noise.factory import create_noise_channel
 
 
 ROTATIONS_PER_QUBIT = 2
@@ -97,6 +99,8 @@ def initialise_parameters(
 def rotation_layer(
     layer_parameters: Any,
     wires: Sequence[Any],
+    *,
+    apply_noise: Callable[..., None] | None = None,
 ) -> None:
     """Apply trainable RZ-RY rotations to every qubit.
 
@@ -120,18 +124,26 @@ def rotation_layer(
 
     for qubit_index, wire in enumerate(wire_sequence):
         qml.RZ(layer_parameters[qubit_index, 0], wires=wire)
+        if apply_noise is not None:
+            apply_noise(wires=[wire])
+
         qml.RY(layer_parameters[qubit_index, 1], wires=wire)
+        if apply_noise is not None:
+            apply_noise(wires=[wire])
 
 
-def ring_entanglement(wires: Sequence[Any]) -> None:
+
+
+def ring_entanglement(wires: Sequence[Any], *, apply_noise: Callable[..., None] | None = None,) -> None:
     """Apply directed CNOT entanglement between neighbouring qubits.
 
     For two qubits, only the connection ``wire[0] -> wire[1]`` is used.
     For three or more qubits, the final qubit is connected back to the
-    first to form a directed ring.
+    first to form a directed ring. 
 
     Args:
         wires: Ordered sequence containing at least two qubit labels.
+        apply_noise: The noise channel to apply to each qubit.
 
     Raises:
         ValueError: If fewer than two wires are supplied.
@@ -143,31 +155,68 @@ def ring_entanglement(wires: Sequence[Any]) -> None:
 
     for control, target in zip(wire_sequence[:-1], wire_sequence[1:]):
         qml.CNOT(wires=[control, target])
+        if apply_noise is not None:
+            apply_noise(wires=[control, target])
 
     if len(wire_sequence) > 2:
         qml.CNOT(wires=[wire_sequence[-1], wire_sequence[0]])
+        if apply_noise is not None:
+            apply_noise(wires=[wire_sequence[-1], wire_sequence[0]])
 
 
 def variational_layer(
     layer_parameters: Any,
     wires: Sequence[Any],
+    *,
+    apply_noise: Callable[..., None] | None = None,
+    noise_location: str = "after_gate",
 ) -> None:
-    """Apply one RZ-RY rotation layer followed by ring entanglement."""
-    rotation_layer(layer_parameters, wires)
-    ring_entanglement(wires)
+    """
+    Apply one RZ-RY rotation layer followed by ring entanglement. The noise channel is applied according to the specified location.
+    """
+
+    if noise_location not in {"after_gate", "after_layer"}:
+        raise ValueError(
+            "noise_location must be 'after_gate' or 'after_layer'."
+        )
+
+    if apply_noise is not None and not callable(apply_noise):
+        raise TypeError("apply_noise must be callable or None.")
+
+    wire_sequence = _normalise_wires(wires)
+
+    gate_noise = apply_noise if noise_location == "after_gate" else None
+
+    rotation_layer(
+        layer_parameters,
+        wire_sequence,
+        apply_noise=gate_noise,
+    )
+    ring_entanglement(
+        wire_sequence,
+        apply_noise=gate_noise,
+    )
+
+    if apply_noise is not None and noise_location == "after_layer":
+        apply_noise(wires=wire_sequence)
 
 
 def variational_ansatz(
     parameters: Any,
     wires: Sequence[Any],
+    *,
+    apply_noise: Callable[..., None] | None = None,
+    noise_location: str = "after_gate",
 ) -> None:
     """Apply the repeated variational ansatz.
 
-    Circuit depth is inferred from the first dimension of ``parameters``.
+    Circuit depth is inferred from the first dimension of ``parameters``. The noise channel is applied according to the specified location.
 
     Args:
         parameters: Parameter tensor with shape ``(depth, n_qubits, 2)``.
         wires: Ordered sequence of qubit labels.
+        apply_noise: The noise channel to apply to each qubit.
+        noise_location: Location to apply the noise channel, either ``after_gate`` or ``after_layer``.
 
     Raises:
         ValueError: If the parameter tensor has an invalid shape.
@@ -196,7 +245,12 @@ def variational_ansatz(
         )
 
     for layer_parameters in parameters:
-        variational_layer(layer_parameters, wire_sequence)
+        variational_layer(
+            layer_parameters,
+            wire_sequence,
+            apply_noise=apply_noise,
+            noise_location=noise_location,
+        )
 
 
 def output_measurement(output_wire: Any = 0) -> Any:

@@ -373,3 +373,36 @@ Dataset generation and splitting use fixed seeds from the YAML configurations. S
 Run metadata links results to their software versions, repository state, configuration, dataset, simulator, and training settings. Atomic artefact writes reduce the risk of replacing a valid file with an incomplete one, while checkpoints preserve optimiser and random-generator state for deterministic continuation. Cross-run summaries and paired comparisons are designed to use matched seeds when evaluating future noise conditions.
 
 This README will continue to evolve with the model implementations and experimental results.
+
+
+## Continuing the damping study to 100 epochs
+
+The shared pilot runner supports a separate continuation experiment configured by
+`configs/experiments/06_extended_epoch_investigation.yaml`. It copies validated
+50-epoch checkpoints, Adam state, fixed data and snapshots into
+`experiments/results/06_extended_epoch_investigation`, leaving the source study unchanged.
+
+Prepare and verify the saved state without training:
+
+```powershell
+python experiments/06_pilot_noise_investigation.py --config configs/experiments/06_extended_epoch_investigation.yaml --prepare-only
+```
+
+Run epochs 51?100 for depths 4/5, seeds 0/1/2 and all three conditions:
+
+```powershell
+python experiments/06_pilot_noise_investigation.py --config configs/experiments/06_extended_epoch_investigation.yaml
+```
+
+Rerunning the command resumes destination checkpoints or skips completed runs.
+If training reached epoch 100 but final evaluation failed, finalisation recovers without
+further optimiser steps. Monitoring and checkpoint selection cover the whole saved
+trajectory, including epochs 0?50. Increasing the target again requires a new
+continuation destination. Scientific settings must match the source.
+
+After training, run `analysis/06_extended_epoch_investigation.ipynb` to compare
+50/100-epoch endpoints, best checkpoints within each budget, paired seed effects,
+and continuation timing. Test inspection remains disabled by default. Cumulative
+training time includes the source and continuation; recovered interrupted-session
+epoch timings exclude checkpoint-write overhead. End-to-end and evaluation timings
+cover the latest invocation.
