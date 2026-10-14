@@ -500,7 +500,8 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
     print(f'Prepared {len(sources)} runs to continue from epoch {source_epoch}; source preserved.', flush=True)
 
 
-def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, prepare_only=False):
+def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, prepare_only=False,
+                            progress_callback=None):
     """Run an already preprocessed dataset with shared pairing, resume and persistence."""
     output = resolve(cfg['experiment']['output_directory'])
     manifest_path = output / 'experiment_manifest.json'
@@ -542,6 +543,8 @@ def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, pr
         return
     completed = {str(path.parent): json.loads(path.read_text(encoding='utf-8'))
                  for path in output.glob('depth_*/seed_*/*/completed.json')}
+    if progress_callback:
+        progress_callback()
     for depth in cfg['model']['depths']:
         for seed in cfg['model']['seeds']:
             for condition in cfg['noise']['conditions']:
@@ -550,6 +553,8 @@ def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, pr
                 folder = output / f'depth_{depth}' / f'seed_{seed}' / condition_id(condition)
                 completed[str(folder)] = result
                 rebuild_tables(output, list(completed.values()))
+                if progress_callback:
+                    progress_callback()
     print(f'Completed experiment. Results: {output}', flush=True)
 
 

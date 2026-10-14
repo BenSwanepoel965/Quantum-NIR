@@ -510,3 +510,26 @@ python -m pytest tests/test_pilot_continuation.py tests/test_iris_exploration.py
 The historical full-suite command remains `python -m pytest`; the documentation review does not claim a fresh full-suite pass. Do not execute long experiment sweeps merely to validate documentation changes.
 
 `.gitignore` excludes generated `results/` directories and all `.pytest_*/` directories, including `.pytest_cache/` and custom test-work folders. Ignore rules prevent untracked files from being added; they do not untrack existing commits. If a generated directory is tracked, use `git rm -r --cached -- <directory>` to stage its removal while retaining the local files, then commit that removal together with the ignore rule. Pushing sends those commits; it does not itself apply ignore rules or erase old history.
+
+
+## PCA HTRU partition replication at noise 0.01
+
+The PCA runner now defaults to four additional complete partitions (split seeds
+43?46); explicitly pass --config to run a single config, including the original.
+
+```powershell
+python experiments/06_pilot_pca_htru.py --prepare-only
+python experiments/06_pilot_pca_htru.py
+python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_subset_1.yaml
+```
+
+On multiple devices, assign a different config to each. Results are grouped under
+experiments/results/06_pca_htru_noise_0p01. Copy each complete partition folder to
+the same relative location on the collection laptop. The original split-42 results
+remain in their existing directory. Progress estimates use saved trainer timings,
+update after each model and exclude extreme sleep-related epoch spikes.
+
+Use analysis/06_pca_htru_noise_0p01.ipynb for partition-aware paired effects,
+improvement counts, three-case trajectories and trainability. Missing partitions
+are reported; do not pool incomplete runs as independent observations. See
+[the interpretation and collection guide](docs/06_pca_htru_noise_0p01_interpretation.md).
