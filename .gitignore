@@ -16,7 +16,8 @@ data/splits/
 build/
 dist/
 *.egg-info/
-.pytest_cache/
+# Pytest cache and custom pytest temporary/check directories
+.pytest_*/
 .coverage
 htmlcov/
 

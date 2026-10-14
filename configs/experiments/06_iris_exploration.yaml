@@ -1,0 +1,48 @@
+# Binary Iris screening: 100 observations, four features/qubits.
+# python experiments/06_iris_exploration.py
+# Add --prepare-only to inspect and save preprocessing without training.
+experiment:
+  name: iris_exploration
+  output_directory: experiments/results/06_iris_exploration
+  skip_completed_runs: true
+
+data:
+  dataset: iris
+  negative_class: versicolor
+  positive_class: virginica
+  # Balanced, stratified 20/40/40: 10/20/20 observations per class.
+  train_size: 20
+  validation_size: 40
+  test_size: 40
+  split_seed: 42
+  angle_clip: 3.0
+
+model:
+  n_qubits: 4
+  output_wire: 0
+  depths: [4, 5]
+  seeds: [0, 1, 2]
+  initialisation_variance: 0.01
+
+noise:
+  conditions:
+    - {type: none, strength: 0.0, location: after_gate}
+    - {type: amplitude_damping, strength: 0.01, location: after_gate}
+    - {type: phase_damping, strength: 0.01, location: after_gate}
+
+training:
+  optimiser: adam
+  learning_rate: 0.02
+  epochs: 200
+  evaluation_every: 5
+  checkpoint_every: 5
+  log_every: 5
+  verbose: true
+  capture_final_gradient: false
+
+evaluation:
+  classification_threshold: 0.0
+  boundary_tolerance: 0.1
+  convergence_tolerance: 0.0001
+  convergence_patience: 4
+  selection: best_clean_validation_mse

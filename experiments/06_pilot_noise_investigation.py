@@ -42,6 +42,7 @@ from src.noise.config import validate_noise_config
 from src.training.trainer import convert_binary_labels, predict_batch, train, TrainingSnapshot, TrainingResult
 from src.training.persistence import load_checkpoint
 from src.training.optimisation import create_optimiser
+from src.utils.metadata import collect_environment_metadata
 
 
 def plain(value):
@@ -391,7 +392,8 @@ def comparison_config(configuration):
     return result
 
 
-def prepare_continuation(cfg, output, fingerprint, data_path):
+def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_data=None,
+                         data_fingerprint=None):
     """Validate every requested source run, then publish a separate copied experiment."""
     source = resolve(cfg['experiment']['resume_source_directory']).resolve()
     destination = output.resolve()
@@ -400,10 +402,14 @@ def prepare_continuation(cfg, output, fingerprint, data_path):
     manifest = json.loads((source / 'experiment_manifest.json').read_text(encoding='utf-8'))
     original = json.loads(json.dumps(manifest['configuration']))
     original['experiment'].pop('skip_completed_runs', None)
+    dataset_identity = (data_fingerprint if data_fingerprint is not None
+                        else hashlib.sha256(data_path.read_bytes()).hexdigest())
     source_fingerprint = hashlib.sha256((json.dumps(original, sort_keys=True)
-        + hashlib.sha256(data_path.read_bytes()).hexdigest()).encode()).hexdigest()
+        + dataset_identity).encode()).hexdigest()
     if source_fingerprint != manifest['fingerprint']:
         raise ValueError('Source manifest/data fingerprint mismatch.')
+    if data_fingerprint is not None and manifest.get('data_fingerprint') != data_fingerprint:
+        raise ValueError('Source dataset fingerprint mismatch.')
     left, right = comparison_config(manifest['configuration']), comparison_config(cfg)
     for settings in (left, right):
         for key in ('name', 'output_directory', 'resume_source_directory'):
@@ -416,7 +422,7 @@ def prepare_continuation(cfg, output, fingerprint, data_path):
         raise ValueError('Continuation target must exceed the source epoch budget.')
     with np.load(source / 'fixed_split.npz', allow_pickle=False) as stored:
         data = {key: stored[key].copy() for key in stored.files}
-    expected = prepare_split(cfg['data'])
+    expected = prepare_split(cfg['data']) if expected_data is None else expected_data
     if set(data) != set(expected) or any(not np.array_equal(data[key], expected[key]) for key in expected):
         raise ValueError('Saved source split/preprocessing does not match the configured data.')
     sources = []
@@ -482,6 +488,7 @@ def prepare_continuation(cfg, output, fingerprint, data_path):
                         'noise': record['noise'], 'config_fingerprint': fingerprint, 'status': 'prepared'})
         atomic_json(staged / 'experiment_manifest.json', {
             'fingerprint': fingerprint, 'configuration': cfg, 'registered_seeds': cfg['model']['seeds'],
+            **{key: manifest[key] for key in ('data_fingerprint', 'dataset') if key in manifest},
             'environment': {'python': sys.version, 'platform': platform.platform(),
                             **{package: version(package) for package in ('pennylane', 'numpy', 'scikit-learn')}},
             'continuation': {'source_directory': str(source), 'source_fingerprint': manifest['fingerprint'],
@@ -491,6 +498,60 @@ def prepare_continuation(cfg, output, fingerprint, data_path):
     finally:
         shutil.rmtree(staging_root)
     print(f'Prepared {len(sources)} runs to continue from epoch {source_epoch}; source preserved.', flush=True)
+
+
+def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, prepare_only=False):
+    """Run an already preprocessed dataset with shared pairing, resume and persistence."""
+    output = resolve(cfg['experiment']['output_directory'])
+    manifest_path = output / 'experiment_manifest.json'
+    identity = json.loads(json.dumps(cfg))
+    identity['experiment'].pop('skip_completed_runs', None)
+    fingerprint = hashlib.sha256((json.dumps(identity, sort_keys=True) + data_fingerprint).encode()).hexdigest()
+    if cfg['experiment'].get('resume_source_directory') and not output.exists():
+        prepare_continuation(cfg, output, fingerprint, expected_data=data,
+                                   data_fingerprint=data_fingerprint)
+    if output.exists():
+        if not manifest_path.exists():
+            raise ValueError('Existing directory has no manifest; choose a new output directory.')
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        original = json.loads(json.dumps(manifest['configuration']))
+        original['experiment'].pop('skip_completed_runs', None)
+        expected = hashlib.sha256((json.dumps(original, sort_keys=True) + data_fingerprint).encode()).hexdigest()
+        if expected != manifest['fingerprint'] or manifest.get('data_fingerprint') != data_fingerprint:
+            raise ValueError('Saved experiment or data fingerprint changed.')
+        if comparison_config(cfg) != comparison_config(manifest['configuration']):
+            raise ValueError('Settings other than seeds changed; choose a new output directory.')
+        with np.load(output / 'fixed_split.npz', allow_pickle=False) as stored:
+            if set(stored.files) != set(data) or any(not np.array_equal(stored[key], data[key]) for key in data):
+                raise ValueError('Saved split/preprocessing does not match the configured experiment.')
+        fingerprint = manifest['fingerprint']
+        manifest['registered_seeds'] = sorted(set(manifest.get('registered_seeds', [])) | set(cfg['model']['seeds']))
+        atomic_json(manifest_path, manifest)
+    else:
+        output.mkdir(parents=True)
+        atomic_npz(output / 'fixed_split.npz', **data)
+        atomic_json(manifest_path, {
+            'fingerprint': fingerprint, 'data_fingerprint': data_fingerprint, 'configuration': cfg,
+            'registered_seeds': cfg['model']['seeds'], 'environment': collect_environment_metadata(),
+            'dataset': dataset_metadata,
+        })
+    for name in ('train', 'validation', 'test'):
+        print(f"{name}: n={len(data[f'y_{name}'])}; class counts={np.bincount(data[f'y_{name}']).tolist()}", flush=True)
+    if prepare_only:
+        print(f'Prepared split; no training performed: {output}', flush=True)
+        return
+    completed = {str(path.parent): json.loads(path.read_text(encoding='utf-8'))
+                 for path in output.glob('depth_*/seed_*/*/completed.json')}
+    for depth in cfg['model']['depths']:
+        for seed in cfg['model']['seeds']:
+            for condition in cfg['noise']['conditions']:
+                print(f'Running {dataset_metadata["name"]} depth={depth}, seed={seed}, {condition_id(condition)}', flush=True)
+                result = run_one(cfg, data, output, depth, seed, condition, fingerprint)
+                folder = output / f'depth_{depth}' / f'seed_{seed}' / condition_id(condition)
+                completed[str(folder)] = result
+                rebuild_tables(output, list(completed.values()))
+    print(f'Completed experiment. Results: {output}', flush=True)
+
 
 
 def main():
