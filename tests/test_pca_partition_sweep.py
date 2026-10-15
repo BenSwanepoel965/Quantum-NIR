@@ -12,15 +12,18 @@ from test_pca_htru import cfg, runner, ROOT
 
 def test_default_dispatch_and_single_config(cfg, tmp_path, monkeypatch):
     paths = []
+    catalog = tmp_path / 'configs'
+    folder = catalog / '06_pca_htru_noise_0p01'
+    folder.mkdir(parents=True)
     for i in range(4):
         config = copy.deepcopy(cfg)
         config['experiment']['output_directory'] = str(tmp_path / f'results_{i}')
         config['data']['split_seed'] = 43 + i
-        path = tmp_path / f'config_{i}.yaml'
+        path = folder / f'06_pca_htru_subset_{i}.yaml'
         path.write_text(yaml.safe_dump(config))
         paths.append(path)
     calls = []
-    monkeypatch.setattr(runner, 'DEFAULT_CONFIGS', paths)
+    monkeypatch.setattr(runner, 'CONFIG_ROOT', catalog)
     monkeypatch.setattr(runner, 'run_configuration', lambda c, p, all_configs: calls.append(c['data']['split_seed']))
     monkeypatch.setattr(sys, 'argv', ['pca', '--prepare-only'])
     runner.main()

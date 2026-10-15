@@ -380,7 +380,9 @@ def rebuild_tables(output, completed):
         'training_diff_method')} | {'noise_type': run['noise']['type'], 'noise_strength': run['noise']['strength'],
         'noise_location': run['noise']['location'],
         **{key: run.get(key) for key in ('source_epoch', 'epochs_completed', 'original_training_runtime_seconds',
-            'continuation_training_runtime_seconds', 'session_training_runtime_seconds', 'recovered_epoch_training_seconds')}}
+            'continuation_training_runtime_seconds', 'session_training_runtime_seconds', 'recovered_epoch_training_seconds')},
+        'baseline_reused': bool(run.get('baseline_reuse')),
+        'baseline_source_training_seconds': run.get('baseline_reuse', {}).get('source_training_runtime_seconds')}
         for run in completed])
 
 
@@ -501,7 +503,7 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
 
 
 def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, prepare_only=False,
-                            progress_callback=None):
+                            progress_callback=None, baseline_provider=None):
     """Run an already preprocessed dataset with shared pairing, resume and persistence."""
     output = resolve(cfg['experiment']['output_directory'])
     manifest_path = output / 'experiment_manifest.json'
@@ -549,6 +551,8 @@ def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, pr
         for seed in cfg['model']['seeds']:
             for condition in cfg['noise']['conditions']:
                 print(f'Running {dataset_metadata["name"]} depth={depth}, seed={seed}, {condition_id(condition)}', flush=True)
+                if condition['type'] == 'none' and baseline_provider:
+                    baseline_provider(cfg, data, output, depth, seed, condition, fingerprint)
                 result = run_one(cfg, data, output, depth, seed, condition, fingerprint)
                 folder = output / f'depth_{depth}' / f'seed_{seed}' / condition_id(condition)
                 completed[str(folder)] = result

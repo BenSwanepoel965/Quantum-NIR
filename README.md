@@ -469,7 +469,7 @@ python experiments/06_iris_exploration.py --config configs/experiments/06_iris_e
 ### Four-qubit PCA HTRU2 pilot
 
 ```powershell
-python experiments/06_pilot_pca_htru.py --prepare-only
+python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_noise_0p01/06_pca_htru_subset_0.yaml --prepare-only
 python experiments/06_pilot_pca_htru.py
 ```
 
@@ -514,13 +514,14 @@ The historical full-suite command remains `python -m pytest`; the documentation 
 
 ## PCA HTRU partition replication at noise 0.01
 
-The PCA runner now defaults to four additional complete partitions (split seeds
-43?46); explicitly pass --config to run a single config, including the original.
+The four additional complete partitions use split seeds 43?46. Their configs
+are now under strength-specific folders; use --subset N to discover all strengths
+for a partition, or --config for one experiment. No selector runs the full catalog.
 
 ```powershell
-python experiments/06_pilot_pca_htru.py --prepare-only
+python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_noise_0p01/06_pca_htru_subset_0.yaml --prepare-only
 python experiments/06_pilot_pca_htru.py
-python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_subset_1.yaml
+python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_noise_0p01/06_pca_htru_subset_1.yaml
 ```
 
 On multiple devices, assign a different config to each. Results are grouped under
@@ -533,3 +534,27 @@ Use analysis/06_pca_htru_noise_0p01.ipynb for partition-aware paired effects,
 improvement counts, three-case trajectories and trainability. Missing partitions
 are reported; do not pool incomplete runs as independent observations. See
 [the interpretation and collection guide](docs/06_pca_htru_noise_0p01_interpretation.md).
+
+
+## Automatic noise-strength discovery
+
+The PCA runner now discovers strength configs in
+`configs/experiments/06_pca_htru_noise_*/06_pca_htru_subset_N.yaml`.
+Assign one partition to each device:
+
+```powershell
+python experiments/06_pilot_pca_htru.py --subset 1 --dry-run
+python experiments/06_pilot_pca_htru.py --subset 1
+```
+
+This schedules all configured strengths in numeric order (currently 0.005, 0.01,
+0.02), skips validated complete experiments and resumes checkpointed models.
+No selection argument runs every discovered partition/strength. Keep `--config`
+for one explicit experiment; the old four hard-coded YAML paths are obsolete.
+Equivalent noiseless baselines are validated and copied with provenance, so no
+baseline optimisation is repeated when a compatible reference exists. Copies are
+self-contained for USB collection. Queue ETA excludes reused references and
+extreme sleep-related epoch spikes. Adding a strength requires matching YAMLs
+and output paths, not Python edits.
+
+See [runner usage, reference provenance and collection](docs/06_pca_htru_noise_sweep_runner.md).

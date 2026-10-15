@@ -1,14 +1,16 @@
-# Complete stratified partition 2: split seed 44, 60 models, 200 epochs.
-# Train/validation/test selection all change; transformations fit on train only.
-# Ten initialisation seeds are paired across depths and noise conditions.
-# AD/PD strength 0.01; folders include strength to separate future sweeps.
-# Run individually: python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_subset_2.yaml
-# Without --config the runner executes all four partition configs sequentially.
-# Copy the ENTIRE output_directory (manifest, fixed split, run folders and tables)
-# to the same repository-relative location on the collection laptop.
+# Subset 3, complete split seed 45; AD/PD strength 0.01.
+# Training-only feature scaling -> PCA(4) -> component scaling -> clipped angles.
+# Run this subset at ALL configured strengths (numeric order; completed work skips):
+# python experiments/06_pilot_pca_htru.py --subset 3
+# Preview without writing results: add --dry-run.
+# Run only this experiment:
+# python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_noise_0p01/06_pca_htru_subset_3.yaml
+# Equivalent completed noiseless baselines are validated and copied with provenance.
+# If no compatible baseline is available, train one; later strengths can reuse it.
+# Copy the ENTIRE output_directory for self-contained USB collection.
 experiment:
-  name: pca_htru_noise_0p01_split_44
-  output_directory: experiments/results/06_pca_htru_noise_0p01/subset_2_split_44
+  name: pca_htru_noise_0p01_split_45
+  output_directory: experiments/results/06_pca_htru_noise_0p01/subset_3_split_45
   skip_completed_runs: true
 data:
   path: data/raw/htru2/HTRU_2.csv
@@ -16,7 +18,7 @@ data:
   train_size: 20
   validation_size: 100
   test_size: 200
-  split_seed: 44
+  split_seed: 45
   angle_clip: 3.0
   pca_components: 4
 model:
