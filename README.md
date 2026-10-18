@@ -558,3 +558,18 @@ extreme sleep-related epoch spikes. Adding a strength requires matching YAMLs
 and output paths, not Python edits.
 
 See [runner usage, reference provenance and collection](docs/06_pca_htru_noise_sweep_runner.md).
+
+## Noiseless continuation to 400 epochs
+
+Continue the existing clean models without retraining their first 200 epochs:
+
+```powershell
+python experiments/06_pilot_pca_htru.py --noiseless-continuation --dry-run
+python experiments/06_pilot_pca_htru.py --noiseless-continuation --subset 0
+```
+
+Five separate configs preserve the original noisy experiments and restore clean
+weights, Adam state and histories into a new results directory. Analyse them with
+`analysis/06_pca_htru_noiseless_epochs_400.ipynb`. See the
+[continuation and interpretation guide](docs/06_pca_htru_noiseless_continuation.md)
+for machine allocation, collection and the limits of unequal-budget comparisons.

@@ -395,7 +395,7 @@ def comparison_config(configuration):
 
 
 def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_data=None,
-                         data_fingerprint=None):
+                         data_fingerprint=None, dry_run=False):
     """Validate every requested source run, then publish a separate copied experiment."""
     source = resolve(cfg['experiment']['resume_source_directory']).resolve()
     destination = output.resolve()
@@ -417,6 +417,9 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
         for key in ('name', 'output_directory', 'resume_source_directory'):
             settings['experiment'].pop(key, None)
         settings['training'].pop('epochs', None)
+    if any(condition not in left['noise']['conditions'] for condition in right['noise']['conditions']):
+        raise ValueError('Continuation conditions must be an exact subset of the source conditions.')
+    left['noise']['conditions'] = right['noise']['conditions']
     if left != right:
         raise ValueError('Continuation must preserve all scientific and monitoring settings.')
     source_epoch = manifest['configuration']['training']['epochs']
@@ -437,6 +440,8 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
                 if (record['depth'], record['seed'], record['noise'], record['config_fingerprint']) != (
                         depth, seed, condition, manifest['fingerprint']):
                     raise ValueError(f'Source run identity mismatch: {folder}')
+                if record.get('epochs_completed') != source_epoch:
+                    raise ValueError(f'Source completion epoch mismatch: {folder}')
                 checkpoint = load_checkpoint(folder / 'checkpoint.pkl')
                 history = checkpoint['history']
                 if checkpoint['completed_epoch'] != source_epoch or history['train_epoch'] != list(range(source_epoch + 1)):
@@ -468,6 +473,9 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
                         if epoch == source_epoch and not np.array_equal(snapshot['weights'], checkpoint['parameters']):
                             raise ValueError(f'Source snapshot/checkpoint disagree: {folder}')
                 sources.append((relative, folder, record))
+    if dry_run:
+        return {'source_epoch': source_epoch, 'run_count': len(sources),
+                'source_directory': str(source)}
     # Stage the complete copy before publishing it; the source is never modified.
     output.parent.mkdir(parents=True, exist_ok=True)
     # Ordinary mkdir inherits the project ACL; TemporaryDirectory restricts access on Windows.

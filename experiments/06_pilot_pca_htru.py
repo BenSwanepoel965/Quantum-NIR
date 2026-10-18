@@ -30,6 +30,7 @@ pilot = importlib.import_module('experiments.06_pilot_noise_investigation')
 CONFIG_ROOT = ROOT / 'configs/experiments'
 BASELINE_CONFIGURATIONS = []
 BASELINE_REUSE_KEYS = set()
+CONTINUATION_CONFIG_ROOT = CONFIG_ROOT / '06_pca_htru_noiseless_continuation'
 
 
 
@@ -46,9 +47,27 @@ def read_configuration(path):
 
 def strength_of(cfg):
     strengths = {Decimal(str(c['strength'])) for c in cfg['noise']['conditions'] if c['type'] != 'none'}
+    if not strengths and len(cfg['noise']['conditions']) == 1:
+        return Decimal('0')
     if len(strengths) != 1:
         raise ValueError('Each strength config must contain one common nonzero noise strength.')
     return strengths.pop()
+
+
+def is_noiseless_continuation(cfg):
+    return (len(cfg['noise']['conditions']) == 1
+            and cfg['noise']['conditions'][0]['type'] == 'none'
+            and bool(cfg['experiment'].get('resume_source_directory')))
+
+
+def continuation_paths(subset=None):
+    paths = sorted(CONTINUATION_CONFIG_ROOT.glob('06_pca_htru_subset_*.yaml'),
+                   key=lambda p: int(p.stem.rsplit('_', 1)[1]))
+    if subset is not None:
+        paths = [p for p in paths if p.stem == f'06_pca_htru_subset_{subset}']
+    if not paths:
+        raise ValueError(f'No noiseless continuation configs found for subset {subset}.')
+    return paths
 
 
 def discover_configurations(root):
@@ -282,6 +301,7 @@ def print_remaining_time(configurations):
     seen_baselines = set()
     for cfg in configurations:
         output = pilot.resolve(cfg['experiment']['output_directory'])
+        source_output = pilot.resolve(cfg['experiment']['resume_source_directory']) if is_noiseless_continuation(cfg) else None
         for depth in cfg['model']['depths']:
             for seed in cfg['model']['seeds']:
                 for condition in cfg['noise']['conditions']:
@@ -295,6 +315,11 @@ def print_remaining_time(configurations):
                     elif (folder / 'checkpoint.pkl').exists():
                         checkpoint = pilot.load_checkpoint(folder / 'checkpoint.pkl')
                         history, done = checkpoint['history'], checkpoint['completed_epoch']
+                    elif source_output is not None:
+                        source_folder = run_folder(source_output, depth, seed, condition)
+                        if (source_folder / 'checkpoint.pkl').exists():
+                            checkpoint = pilot.load_checkpoint(source_folder / 'checkpoint.pkl')
+                            history, done = checkpoint['history'], checkpoint['completed_epoch']
                     key = (depth, condition['type'])
                     if history:
                         seconds = np.asarray(history['epoch_time_seconds'], dtype=float)
@@ -310,7 +335,7 @@ def print_remaining_time(configurations):
                     else:
                         baseline_key = (json.dumps(scientific_configuration(cfg), sort_keys=True), depth, seed)
                         reuse_key = (str(output.resolve()), depth, seed)
-                        if condition['type'] == 'none' and not folder.exists() and (reuse_key in BASELINE_REUSE_KEYS or baseline_key in seen_baselines):
+                        if not is_noiseless_continuation(cfg) and condition['type'] == 'none' and not folder.exists() and (reuse_key in BASELINE_REUSE_KEYS or baseline_key in seen_baselines):
                             reusable += 1
                         else:
                             remaining.append((key, max(0, cfg['training']['epochs'] - done)))
@@ -384,6 +409,7 @@ def main():
     parser.add_argument('config_path', nargs='?', type=Path, help='Optional single config path.')
     parser.add_argument('--config', type=Path, help='Run one config instead of discovering strengths.')
     parser.add_argument('--subset', type=int, help='Run this subset across every configured strength.')
+    parser.add_argument('--noiseless-continuation', action='store_true', help='Run only the separate noiseless continuation configs; optionally select --subset.')
     parser.add_argument('--dry-run', action='store_true', help='Validate and display the queue without writing any results.')
     parser.add_argument('--prepare-only', action='store_true', help='Validate/save preprocessing without training or copying baselines.')
     args = parser.parse_args()
@@ -393,13 +419,17 @@ def main():
         parser.error('--subset must be nonnegative.')
     if args.dry_run and args.prepare_only:
         parser.error('--dry-run and --prepare-only are separate modes.')
-    discovered = discover_configurations(CONFIG_ROOT)
     chosen = args.config or args.config_path
+    discovered = [] if args.noiseless_continuation else discover_configurations(CONFIG_ROOT)
     if chosen:
         paths = [pilot.resolve(chosen)]
+    elif args.noiseless_continuation:
+        paths = continuation_paths(args.subset)
     else:
         paths = select_configurations(discovered, args.subset)
     configurations = [read_configuration(path) for path in paths]
+    if args.noiseless_continuation and not all(is_noiseless_continuation(c) for c in configurations):
+        parser.error('--noiseless-continuation requires noiseless-only configs with resume_source_directory.')
     validate_queue(configurations)
     global BASELINE_CONFIGURATIONS, BASELINE_REUSE_KEYS
     BASELINE_REUSE_KEYS = set()
@@ -409,22 +439,37 @@ def main():
     for path, cfg in zip(paths, configurations):
         data, data_hash = prepare_pca_htru_data(cfg['data'])
         fingerprint, states = inspect_experiment(cfg, data, data_hash)
+        continuation = is_noiseless_continuation(cfg)
+        source_info = None
+        if continuation:
+            output = pilot.resolve(cfg['experiment']['output_directory'])
+            if not output.exists():
+                source_info = pilot.prepare_continuation(cfg, output, fingerprint,
+                    expected_data=data, data_fingerprint=data_hash, dry_run=True)
+            else:
+                manifest = json.loads((output / 'experiment_manifest.json').read_text(encoding='utf-8'))
+                source_info = manifest['continuation']
         counts = {name: states.count(name) for name in ('complete', 'resume', 'pending')}
         reuse = 0
         for depth in cfg['model']['depths']:
             for seed in cfg['model']['seeds']:
                 condition = next(c for c in cfg['noise']['conditions'] if c['type'] == 'none')
                 folder = run_folder(pilot.resolve(cfg['experiment']['output_directory']), depth, seed, condition)
-                if not folder.exists() and find_baseline(cfg, data, depth, seed):
+                if not continuation and not folder.exists() and find_baseline(cfg, data, depth, seed):
                     reuse += 1
                     BASELINE_REUSE_KEYS.add((str(pilot.resolve(cfg['experiment']['output_directory']).resolve()), depth, seed))
         strength = strength_of(cfg)
         label = 'COMPLETE - SKIP' if counts['complete'] == len(states) else ('PARTIAL' if counts['resume'] or counts['complete'] else 'PENDING')
         print(f"Split {cfg['data']['split_seed']}, strength {strength}: {label}; {counts['complete']}/{len(states)} complete, {counts['resume']} resumable, {reuse} baselines reusable now.\n  Config: {path}\n  Output: {cfg['experiment']['output_directory']}", flush=True)
+        if source_info:
+            source_epoch = source_info['source_epoch']
+            print(f"  NOISELESS CONTINUATION: {len(states)} models; source epoch {source_epoch}; target epoch {cfg['training']['epochs']}; only epochs {source_epoch+1}-{cfg['training']['epochs']} remain for unstarted models. Existing destination checkpoints take precedence.", flush=True)
         if counts['complete'] and not cfg['experiment']['skip_completed_runs']:
             raise ValueError('Completed models exist but skip_completed_runs is false; choose a new output directory.')
         prepared.append((cfg, data, data_hash, counts['complete'] == len(states)))
     if args.dry_run:
+        if any(is_noiseless_continuation(c) for c in configurations):
+            print_remaining_time(configurations)
         print('DRY RUN COMPLETE: no files created, no baseline copies, no training.', flush=True)
         return
     for cfg, data, data_hash, complete in prepared:
@@ -453,7 +498,7 @@ def run_configuration(cfg, prepare_only, configurations):
         'pca_components': 4,
     }, prepare_only=prepare_only,
        progress_callback=lambda: print_remaining_time(configurations),
-       baseline_provider=reuse_baseline)
+       baseline_provider=None if is_noiseless_continuation(cfg) else reuse_baseline)
 
 
 if __name__ == '__main__':
