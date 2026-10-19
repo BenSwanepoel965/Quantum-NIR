@@ -559,6 +559,19 @@ and output paths, not Python edits.
 
 See [runner usage, reference provenance and collection](docs/06_pca_htru_noise_sweep_runner.md).
 
+Select a subset and one or more strengths explicitly:
+
+```powershell
+python experiments/06_pilot_pca_htru.py --subset 1 --strengths 0.015 0.04 0.08 0.5 --dry-run
+python experiments/06_pilot_pca_htru.py --subset 1 --strengths 0.015 0.04 0.08 0.5
+```
+
+The expanded catalog also retains 0.005, 0.01 and 0.02. Strength selection preserves
+numeric scheduling, checkpoint recovery and validated reference reuse; omitting
+`--strengths` selects every configured strength. New strength notebooks use tags
+`0p015`, `0p04`, `0p08` and `0p5`; the comparison notebook reports pending strengths
+and compares fully matched available models at 200 epochs.
+
 ## Noiseless continuation to 400 epochs
 
 Continue the existing clean models without retraining their first 200 epochs:

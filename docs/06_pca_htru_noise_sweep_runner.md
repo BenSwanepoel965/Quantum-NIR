@@ -5,12 +5,36 @@ From the repository root with the project environment:
 
 ```powershell
 python experiments/06_pilot_pca_htru.py --subset 1 --dry-run
+python experiments/06_pilot_pca_htru.py --subset 1 --strengths 0.015 0.04 0.08 0.5 --dry-run
+python experiments/06_pilot_pca_htru.py --subset 1 --strengths 0.015 0.04 0.08 0.5
+python experiments/06_pilot_pca_htru.py --subset 1 --strength 0.04
 python experiments/06_pilot_pca_htru.py --subset 1
 python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_noise_0p005/06_pca_htru_subset_1.yaml
 python experiments/06_pilot_pca_htru.py --dry-run
 ```
 
 No selection argument schedules every configured subset and strength. --subset selects one partition across all strengths. --config (or a positional config path) selects one experiment. These selectors cannot be combined. --dry-run validates the entire selected queue without creating result folders, copying references or training. --prepare-only saves/validates preprocessing but does not copy references or train. Errors stop the command; rerun the same assignment after resolving the issue to resume saved checkpoints or skip completed runs.
+
+`--strengths` (alias `--strength`) takes one or more decimal values separated by
+spaces. Combine it with `--subset N` for one machine, or use it alone for all
+subsets at only those strengths. Values must be configured, finite and in (0, 1].
+Duplicates are removed and execution uses numeric order. An unknown strength or
+missing selected subset/strength pair is an error. Omit the option to retain the
+all-strength behaviour. It cannot be combined with an explicit config or the
+noiseless-continuation flag. Unselected configurations may supply validated clean
+references, but their noisy models are not scheduled.
+
+The expanded 200-epoch catalog contains 0.005, 0.01, 0.015, 0.02, 0.04, 0.08 and
+0.5, each with five partitions, both depths and ten initialisations. The new
+strengths preserve all other scientific settings. Strength 0.5 is an extreme
+per-channel stress test with repeated after-gate application, not an assumed
+performance-collapse threshold.
+
+Use the matching `analysis/06_pca_htru_noise_<tag>.ipynb` for each strength.
+`analysis/06_pca_htru_noise_strength_comparison.ipynb` includes all seven and
+explicitly excludes strengths with no completed records. Partial collections
+reduce the fully matched sample; check the availability and matched-key tables.
+These are equal 200-epoch comparisons; the clean 400-epoch study is separate.
 
 ## Discovery and validation
 The catalog is configs/experiments/06_pca_htru_noise_<decimal-with-p>/06_pca_htru_subset_N.yaml. Folder 0p005 means 0.005; 0p01 means 0.01; 0p02 means 0.02. YAML strengths are the source of truth and must match the folder. Each discovered config contains none, AD and PD, with one common nonzero strength and unique output directory. Empty folders are ignored. Nonempty malformed folders, duplicate numeric strengths for a subset, missing subset YAMLs in configured strength folders and scientific incompatibilities fail before training.

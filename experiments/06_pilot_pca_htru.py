@@ -12,7 +12,7 @@ import importlib
 import json
 import re
 import shutil
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from pathlib import Path
 import sys
@@ -98,10 +98,25 @@ def discover_configurations(root):
     return sorted(discovered, key=lambda entry: (entry[0], entry[1]))
 
 
-def select_configurations(discovered, subset=None):
+def parse_strength(value):
+    try:
+        strength = Decimal(str(value))
+    except InvalidOperation:
+        raise argparse.ArgumentTypeError('Noise strengths must be numbers in (0, 1].') from None
+    if not strength.is_finite() or not 0 < strength <= 1:
+        raise argparse.ArgumentTypeError('Noise strengths must be finite numbers in (0, 1].')
+    return strength
+
+
+def select_configurations(discovered, subset=None, strengths=None):
     if not discovered:
         raise ValueError('No configured strength experiments found.')
-    strengths = {e[1] for e in discovered}
+    available_strengths = {e[1] for e in discovered}
+    strengths = available_strengths if strengths is None else {parse_strength(g) for g in strengths}
+    unknown = strengths - available_strengths
+    if unknown:
+        raise ValueError(f'Unconfigured noise strengths: {", ".join(map(str, sorted(unknown)))}. '
+                         f'Available: {", ".join(map(str, sorted(available_strengths)))}')
     subsets = {e[0] for e in discovered} if subset is None else {subset}
     lookup = {(e[0], e[1]): e[2] for e in discovered}
     missing = [(n, str(g)) for n in sorted(subsets) for g in sorted(strengths) if (n, g) not in lookup]
@@ -409,6 +424,8 @@ def main():
     parser.add_argument('config_path', nargs='?', type=Path, help='Optional single config path.')
     parser.add_argument('--config', type=Path, help='Run one config instead of discovering strengths.')
     parser.add_argument('--subset', type=int, help='Run this subset across every configured strength.')
+    parser.add_argument('--strengths', '--strength', nargs='+', type=parse_strength,
+                        help='Run only these configured noise strengths, e.g. --subset 1 --strengths 0.015 0.04. Default: all.')
     parser.add_argument('--noiseless-continuation', action='store_true', help='Run only the separate noiseless continuation configs; optionally select --subset.')
     parser.add_argument('--dry-run', action='store_true', help='Validate and display the queue without writing any results.')
     parser.add_argument('--prepare-only', action='store_true', help='Validate/save preprocessing without training or copying baselines.')
@@ -420,13 +437,18 @@ def main():
     if args.dry_run and args.prepare_only:
         parser.error('--dry-run and --prepare-only are separate modes.')
     chosen = args.config or args.config_path
+    if args.strengths and (chosen or args.noiseless_continuation):
+        parser.error('--strengths selects noise-sweep configs; use it with --subset or alone, not --config or --noiseless-continuation.')
     discovered = [] if args.noiseless_continuation else discover_configurations(CONFIG_ROOT)
     if chosen:
         paths = [pilot.resolve(chosen)]
     elif args.noiseless_continuation:
         paths = continuation_paths(args.subset)
     else:
-        paths = select_configurations(discovered, args.subset)
+        try:
+            paths = select_configurations(discovered, args.subset, args.strengths)
+        except ValueError as exc:
+            parser.error(str(exc))
     configurations = [read_configuration(path) for path in paths]
     if args.noiseless_continuation and not all(is_noiseless_continuation(c) for c in configurations):
         parser.error('--noiseless-continuation requires noiseless-only configs with resume_source_directory.')

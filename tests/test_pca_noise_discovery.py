@@ -1,5 +1,6 @@
 """Dynamic strength queues, read-only planning and provenance-preserving reuse."""
 import copy
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +11,53 @@ import pytest
 import yaml
 
 from test_pca_htru import cfg, runner
+
+
+def test_strength_filter_numeric_order_and_selected_subset(cfg, tmp_path):
+    from decimal import Decimal
+    for tag, value in [('0p01', .01), ('0p015', .015), ('0p04', .04), ('0p08', .08), ('0p5', .5)]:
+        write_config(tmp_path, cfg, tag, value)
+    write_config(tmp_path, cfg, '0p04', .04, subset=1)
+    discovered = runner.discover_configurations(tmp_path)
+    paths = runner.select_configurations(discovered, 0, ['0.5', '0.040', '.015', '.04'])
+    assert [runner.strength_of(runner.read_configuration(p)) for p in paths] == [Decimal('.015'), Decimal('.04'), Decimal('.5')]
+    assert len(runner.select_configurations(discovered, 1, ['.04'])) == 1
+    with pytest.raises(ValueError, match='Unconfigured noise strengths'):
+        runner.select_configurations(discovered, 0, ['.03'])
+    with pytest.raises(ValueError, match='Missing subset YAMLs'):
+        runner.select_configurations(discovered, 1, ['.04', '.08'])
+
+
+@pytest.mark.parametrize('value', ['NaN', 'Infinity', '-.01', '0', '1.1', 'abc'])
+def test_invalid_strengths_rejected(value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        runner.parse_strength(value)
+
+
+def test_strength_cli_filters_without_writing(cfg, tmp_path, monkeypatch, capsys):
+    root = tmp_path / 'configs'
+    for tag, value in [('0p01', .01), ('0p015', .015), ('0p04', .04), ('0p08', .08), ('0p5', .5)]:
+        write_config(root, cfg, tag, value)
+    monkeypatch.setattr(runner, 'CONFIG_ROOT', root)
+    before = {str(p) for p in tmp_path.rglob('*')}
+    monkeypatch.setattr(sys, 'argv', ['pca', '--subset', '0', '--strengths', '.5', '.015', '.04', '--dry-run'])
+    runner.main()
+    output = capsys.readouterr().out
+    assert 'strength 0.015:' in output and 'strength 0.04:' in output and 'strength 0.5:' in output
+    assert 'strength 0.01:' not in output and 'strength 0.08:' not in output
+    assert output.index('strength 0.015:') < output.index('strength 0.04:') < output.index('strength 0.5:')
+    assert {str(p) for p in tmp_path.rglob('*')} == before
+    monkeypatch.setattr(sys, 'argv', ['pca', '--strength', '.04', '--dry-run'])
+    runner.main()
+    assert 'strength 0.04:' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('selector', [['--config', 'example.yaml'], ['--noiseless-continuation']])
+def test_strength_cli_rejects_conflicting_selector(selector, monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['pca', *selector, '--strengths', '.04'])
+    with pytest.raises(SystemExit) as exc:
+        runner.main()
+    assert exc.value.code == 2
 
 
 def write_config(root, cfg, tag, value, subset=0):
