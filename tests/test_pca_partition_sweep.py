@@ -77,7 +77,7 @@ def test_combined_notebook_two_partitions_and_both_test_circuits(cfg, tmp_path, 
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     monkeypatch.setattr(plt, 'show', lambda: plt.close('all'))
-    nb = json.loads((ROOT / 'analysis/06_pca_htru_noise_0p01.ipynb').read_text(encoding='utf-8'))
+    nb = json.loads((ROOT / 'analysis/strengths/06_pca_htru_noise_0p01.ipynb').read_text(encoding='utf-8'))
     namespace = {}
     for cell in nb['cells']:
         if cell['cell_type'] != 'code':

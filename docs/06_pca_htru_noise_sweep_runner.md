@@ -24,14 +24,14 @@ all-strength behaviour. It cannot be combined with an explicit config or the
 noiseless-continuation flag. Unselected configurations may supply validated clean
 references, but their noisy models are not scheduled.
 
-The expanded 200-epoch catalog contains 0.005, 0.01, 0.015, 0.02, 0.04, 0.08 and
-0.5, each with five partitions, both depths and ten initialisations. The new
+The expanded 200-epoch catalog contains 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035,
+0.04, 0.045, 0.05, 0.08 and 0.5, each with five partitions, both depths and ten initialisations. The new
 strengths preserve all other scientific settings. Strength 0.5 is an extreme
 per-channel stress test with repeated after-gate application, not an assumed
 performance-collapse threshold.
 
-Use the matching `analysis/06_pca_htru_noise_<tag>.ipynb` for each strength.
-`analysis/06_pca_htru_noise_strength_comparison.ipynb` includes all seven and
+Use the matching `analysis/strengths/06_pca_htru_noise_<tag>.ipynb` for each strength.
+`analysis/strengths/06_pca_htru_noise_strength_comparison.ipynb` includes all twelve and
 explicitly excludes strengths with no completed records. Partial collections
 reduce the fully matched sample; check the availability and matched-key tables.
 These are equal 200-epoch comparisons; the clean 400-epoch study is separate.

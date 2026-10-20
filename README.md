@@ -530,7 +530,7 @@ the same relative location on the collection laptop. The original split-42 resul
 remain in their existing directory. Progress estimates use saved trainer timings,
 update after each model and exclude extreme sleep-related epoch spikes.
 
-Use analysis/06_pca_htru_noise_0p01.ipynb for partition-aware paired effects,
+Use analysis/strengths/06_pca_htru_noise_0p01.ipynb for partition-aware paired effects,
 improvement counts, three-case trajectories and trainability. Missing partitions
 are reported; do not pool incomplete runs as independent observations. See
 [the interpretation and collection guide](docs/06_pca_htru_noise_0p01_interpretation.md).

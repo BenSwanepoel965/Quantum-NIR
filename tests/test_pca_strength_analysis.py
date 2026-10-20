@@ -37,9 +37,11 @@ def test_extreme_strength_and_analysis_notebooks(cfg, tmp_path, monkeypatch):
         if record['noise']['type'] != 'none':
             assert record['noise']['strength'] == .5
 
+    # Resolve the repository correctly when kernels start beside the moved notebooks.
+    monkeypatch.chdir(ROOT / "analysis" / "strengths")
     # Execute every analysis cell, without writing scores/exports or running training.
     for name in ['06_pca_htru_noise_0p5', '06_pca_htru_noise_strength_comparison']:
-        notebook = json.loads((ROOT / 'analysis' / f'{name}.ipynb').read_text(encoding='utf-8'))
+        notebook = json.loads((ROOT / 'analysis' / 'strengths' / f'{name}.ipynb').read_text(encoding='utf-8'))
         namespace = {}
         for cell in notebook['cells']:
             if cell['cell_type'] != 'code':
@@ -57,7 +59,7 @@ def test_extreme_strength_and_analysis_notebooks(cfg, tmp_path, monkeypatch):
                     namespace['RESULT_DIRECTORIES'] = [extreme]
         if name.endswith('comparison'):
             assert namespace['ACTIVE_STRENGTHS'] == {.01, .5}
-            assert namespace['missing_strengths'] == [.005, .015, .02, .04, .08]
+            assert namespace['missing_strengths'] == sorted(set(namespace['STRENGTH_TAGS']) - {.01, .5})
             assert len(namespace['canonical_records']) == 5
             assert len(namespace['matched_keys']) == 1
         else:

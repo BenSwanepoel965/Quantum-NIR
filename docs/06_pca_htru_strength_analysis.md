@@ -1,6 +1,6 @@
 # PCA HTRU strength analysis
 
-Run analysis/06_pca_htru_noise_0p005.ipynb and analysis/06_pca_htru_noise_0p02.ipynb for within-strength audits. Then run analysis/06_pca_htru_noise_strength_comparison.ipynb for the matched response to noise strength. The existing 0p01 notebook is unchanged.
+Run analysis/strengths/06_pca_htru_noise_0p005.ipynb and analysis/strengths/06_pca_htru_noise_0p02.ipynb for within-strength audits. Then run analysis/strengths/06_pca_htru_noise_strength_comparison.ipynb for the matched response to noise strength. The existing 0p01 notebook is unchanged.
 
 All three new notebooks contain explanatory markdown on loss, class imbalance, AP, balanced accuracy, recall/precision, gaps, partition versus initialisation variability, gradient RMS, Adam update RMS, convergence flags and reference reuse. They use saved metrics and the existing prediction/evaluation APIs. No training takes place. Outputs are intentionally cleared so the user can execute them with the project kernel.
 
