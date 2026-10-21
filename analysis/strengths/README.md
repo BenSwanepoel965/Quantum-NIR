@@ -1,6 +1,6 @@
 # PCA HTRU noise-strength analysis
 
-All twelve strength notebooks and their matched comparison live here. Results
+All sixteen strength notebooks and their matched comparison live here. Results
 remain under `experiments/results/06_pca_htru_noise_<tag>/`; no data folders move.
 
 For the newly collected data, run these notebooks from the top:
@@ -29,3 +29,6 @@ learning from a flat, poor solution. Test trajectories and CSV exports are optio
 The fresh 400-epoch noiseless notebook stays at
 `analysis/06_pca_htru_noiseless_epochs_400.ipynb`. Its longer-budget comparisons are
 separate from the equal-200-epoch strength sweep.
+
+Additional strengths 0.001, 0.1, 0.15 and 0.25 use tags `0p001`, `0p1`,
+`0p15` and `0p25`, with the same five-partition, 200-epoch protocol.
