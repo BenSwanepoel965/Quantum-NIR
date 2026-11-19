@@ -380,7 +380,9 @@ def rebuild_tables(output, completed):
         'training_diff_method')} | {'noise_type': run['noise']['type'], 'noise_strength': run['noise']['strength'],
         'noise_location': run['noise']['location'],
         **{key: run.get(key) for key in ('source_epoch', 'epochs_completed', 'original_training_runtime_seconds',
-            'continuation_training_runtime_seconds', 'session_training_runtime_seconds', 'recovered_epoch_training_seconds')}}
+            'continuation_training_runtime_seconds', 'session_training_runtime_seconds', 'recovered_epoch_training_seconds')},
+        'baseline_reused': bool(run.get('baseline_reuse')),
+        'baseline_source_training_seconds': run.get('baseline_reuse', {}).get('source_training_runtime_seconds')}
         for run in completed])
 
 
@@ -393,7 +395,7 @@ def comparison_config(configuration):
 
 
 def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_data=None,
-                         data_fingerprint=None):
+                         data_fingerprint=None, dry_run=False):
     """Validate every requested source run, then publish a separate copied experiment."""
     source = resolve(cfg['experiment']['resume_source_directory']).resolve()
     destination = output.resolve()
@@ -415,6 +417,9 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
         for key in ('name', 'output_directory', 'resume_source_directory'):
             settings['experiment'].pop(key, None)
         settings['training'].pop('epochs', None)
+    if any(condition not in left['noise']['conditions'] for condition in right['noise']['conditions']):
+        raise ValueError('Continuation conditions must be an exact subset of the source conditions.')
+    left['noise']['conditions'] = right['noise']['conditions']
     if left != right:
         raise ValueError('Continuation must preserve all scientific and monitoring settings.')
     source_epoch = manifest['configuration']['training']['epochs']
@@ -435,6 +440,8 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
                 if (record['depth'], record['seed'], record['noise'], record['config_fingerprint']) != (
                         depth, seed, condition, manifest['fingerprint']):
                     raise ValueError(f'Source run identity mismatch: {folder}')
+                if record.get('epochs_completed') != source_epoch:
+                    raise ValueError(f'Source completion epoch mismatch: {folder}')
                 checkpoint = load_checkpoint(folder / 'checkpoint.pkl')
                 history = checkpoint['history']
                 if checkpoint['completed_epoch'] != source_epoch or history['train_epoch'] != list(range(source_epoch + 1)):
@@ -466,6 +473,9 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
                         if epoch == source_epoch and not np.array_equal(snapshot['weights'], checkpoint['parameters']):
                             raise ValueError(f'Source snapshot/checkpoint disagree: {folder}')
                 sources.append((relative, folder, record))
+    if dry_run:
+        return {'source_epoch': source_epoch, 'run_count': len(sources),
+                'source_directory': str(source)}
     # Stage the complete copy before publishing it; the source is never modified.
     output.parent.mkdir(parents=True, exist_ok=True)
     # Ordinary mkdir inherits the project ACL; TemporaryDirectory restricts access on Windows.
@@ -500,7 +510,8 @@ def prepare_continuation(cfg, output, fingerprint, data_path=None, *, expected_d
     print(f'Prepared {len(sources)} runs to continue from epoch {source_epoch}; source preserved.', flush=True)
 
 
-def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, prepare_only=False):
+def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, prepare_only=False,
+                            progress_callback=None, baseline_provider=None):
     """Run an already preprocessed dataset with shared pairing, resume and persistence."""
     output = resolve(cfg['experiment']['output_directory'])
     manifest_path = output / 'experiment_manifest.json'
@@ -542,14 +553,20 @@ def run_prepared_experiment(cfg, data, data_fingerprint, dataset_metadata, *, pr
         return
     completed = {str(path.parent): json.loads(path.read_text(encoding='utf-8'))
                  for path in output.glob('depth_*/seed_*/*/completed.json')}
+    if progress_callback:
+        progress_callback()
     for depth in cfg['model']['depths']:
         for seed in cfg['model']['seeds']:
             for condition in cfg['noise']['conditions']:
                 print(f'Running {dataset_metadata["name"]} depth={depth}, seed={seed}, {condition_id(condition)}', flush=True)
+                if condition['type'] == 'none' and baseline_provider:
+                    baseline_provider(cfg, data, output, depth, seed, condition, fingerprint)
                 result = run_one(cfg, data, output, depth, seed, condition, fingerprint)
                 folder = output / f'depth_{depth}' / f'seed_{seed}' / condition_id(condition)
                 completed[str(folder)] = result
                 rebuild_tables(output, list(completed.values()))
+                if progress_callback:
+                    progress_callback()
     print(f'Completed experiment. Results: {output}', flush=True)
 
 

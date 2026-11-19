@@ -1,0 +1,11 @@
+# PCA HTRU strength analysis
+
+Run analysis/strengths/06_pca_htru_noise_0p005.ipynb and analysis/strengths/06_pca_htru_noise_0p02.ipynb for within-strength audits. Then run analysis/strengths/06_pca_htru_noise_strength_comparison.ipynb for the matched response to noise strength. The existing 0p01 notebook is unchanged.
+
+All three new notebooks contain explanatory markdown on loss, class imbalance, AP, balanced accuracy, recall/precision, gaps, partition versus initialisation variability, gradient RMS, Adam update RMS, convergence flags and reference reuse. They use saved metrics and the existing prediction/evaluation APIs. No training takes place. Outputs are intentionally cleared so the user can execute them with the project kernel.
+
+The comparison currently uses complete matched initialisations from splits 43?46. Split 42 appears automatically when available at all strengths. Every included initialisation has all channels and strengths, and copied noiseless references are checked/deduplicated. Source directories/fingerprints must match and preprocessing/initial weights must agree. Baselines are not counted as fresh experiments at each strength.
+
+SHOW_SELECTED_TEST=True displays descriptive saved test metrics without extra prediction. SHOW_TEST=False in the two strength notebooks keeps full test trajectories disabled; enabling it computes additional predictions and caches them. SHOW_NOISY_TEST optionally adds retained-noise test curves. Test metrics never choose weights or a winning strength. EXPORT_TABLES=False prevents writing analysis tables until enabled. PLOT_PER_SPLIT/PLOT_PER_PARTITION control the longer diagnostic plot sets.
+
+Read paired effect magnitudes and improved/tied/worsened counts within partitions, then across partition means. Bands are descriptive sample standard deviations, not confidence intervals. Five overlapping partitions are not independent datasets. Comparison plots use both validation-selected and fixed-final-budget results. A lower MSE without classification/ranking improvement is a narrower effect; a smaller gap from worse learning is underfitting. Lower gradients alone neither establish better trainability nor a barren plateau. The late-overfitting flag is exploratory, not a statistical test or a checkpoint selector.

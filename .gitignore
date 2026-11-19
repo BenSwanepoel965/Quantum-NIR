@@ -12,6 +12,10 @@ env/
 data/processed/
 data/splits/
 
+# additional folders to ignore
+next-work/
+methodology.*
+
 # Packaging and test artefacts
 build/
 dist/

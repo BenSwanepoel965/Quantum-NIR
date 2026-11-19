@@ -1,0 +1,57 @@
+# Fresh noiseless-only 400-epoch run: subset 3, split seed 45.
+# No source checkpoints required; start from seeded initial weights.
+# Existing noise-sweep and continuation results remain in separate folders.
+# Use --config explicitly; do not use --noiseless-continuation.
+# python experiments/06_pilot_pca_htru.py --config configs/experiments/06_pca_htru_noiseless_continuation/06_pca_htru_subset_3.yaml --dry-run
+# Remove --dry-run to train. Repeat the command to resume this fresh run.
+experiment:
+  name: pca_htru_noiseless_fresh_400_split_45
+  output_directory: experiments/results/06_pca_htru_noiseless_fresh_400/subset_3_split_45
+  skip_completed_runs: true
+data:
+  path: data/raw/htru2/HTRU_2.csv
+  label_column: -1
+  train_size: 20
+  validation_size: 100
+  test_size: 200
+  split_seed: 45
+  angle_clip: 3.0
+  pca_components: 4
+model:
+  n_qubits: 4
+  output_wire: 0
+  depths:
+  - 4
+  - 5
+  seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  initialisation_variance: 0.01
+noise:
+  conditions:
+  - type: none
+    strength: 0.0
+    location: after_gate
+training:
+  optimiser: adam
+  learning_rate: 0.02
+  epochs: 400
+  evaluation_every: 5
+  checkpoint_every: 5
+  log_every: 5
+  verbose: true
+  capture_final_gradient: false
+evaluation:
+  classification_threshold: 0.0
+  boundary_tolerance: 0.1
+  convergence_tolerance: 0.0001
+  convergence_patience: 4
+  selection: best_clean_validation_mse
