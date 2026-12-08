@@ -4,7 +4,7 @@ This project investigates whether quantum noise can improve generalisation in qu
 
 The current main experiment uses four-component PCA HTRU2 data, four qubits, two circuit depths, ten paired parameter initialisations, five data partitions, and sixteen damping strengths. Earlier work includes two-moons diagnostics, eight-qubit HTRU2 baselines and damping pilots, binary Iris experiments, and longer-epoch studies. QCNNs and systematic input-data perturbation/distribution-shift experiments remain future work.
 
-**Documentation updated: 27 October 2026.** [methodology.md](methodology.md) is the comprehensive thesis-writing reference: it documents the implemented methods, historical protocols, analysis procedures, provenance, and limitations. This README is the project overview and operating guide.
+**Documentation updated: 8 December 2026.** This README is the project overview and operating guide. The guides in `docs/` describe specific protocols and analysis workflows.
 
 ## Current status
 
@@ -18,7 +18,7 @@ Implemented infrastructure includes:
 - Dynamic strength/subset discovery, validated clean-reference reuse, queue validation, numeric strength filtering, and remaining-time estimates.
 - Per-strength and matched cross-strength analysis, fixed-budget and validation-selected comparisons, and a separate fresh 400-epoch noiseless study.
 
-Local saved-study inventory on 27 October 2026:
+Local saved-study inventory checked on 8 December 2026:
 
 | Study | Available completion records | Setting |
 |---|---:|---|
@@ -28,10 +28,10 @@ Local saved-study inventory on 27 October 2026:
 | HTRU2 damping pilot / continuation | 18 / 18 | Eight qubits, 50 / 100 total epochs |
 | Binary Iris source / continuation | 18 / 18 | Four qubits, saved 50 / 200 total epochs |
 | PCA HTRU2 feasibility screen | 6 | Four qubits, one seed, 100 epochs |
-| Main PCA damping sweep | 4,740 / 4,800 configured slots | Sixteen strengths, five partitions, 200 epochs; includes copied clean references |
+| Main PCA damping sweep | 4,800 / 4,800 configured slots | Sixteen strengths, five partitions, 200 epochs; includes copied clean references |
 | Fresh noiseless PCA HTRU2 | 100 | Five partitions, two depths, ten seeds, 400 epochs from initialisation |
 
-Fifteen strengths have 300/300 completion records each. Strength **0.1 has 240/300**: subsets 1-4 (split seeds 43-46) are present; subset 0 (split 42) is absent locally. This describes collected files, not whether another device has computed the missing partition. The default all-strength comparison consequently uses the four common partitions, subject to its further identity/pairing checks.
+All sixteen strengths have 300/300 completion records, including all five partitions at strength 0.1. This is a count of completion markers, not a full validation of every underlying artefact.
 
 These counts use `completed.json` for modern studies and `run_summary.json` for legacy studies. They are a dated inventory, not a new full audit of every checkpoint or a new test-suite pass. Generated results are ignored by Git and do not accompany a clean checkout. Saved manifests describe historical runs; current YAML defaults can differ.
 
@@ -166,14 +166,14 @@ Modern training saves training metrics at every epoch, validation/score snapshot
 
 Main analysis entry points:
 
-- [Per-strength notebook guide](analysis/strengths/README.md), with sixteen `06_pca_htru_noise_<tag>.ipynb` notebooks.
-- [Matched strength comparison](analysis/strengths/06_pca_htru_noise_strength_comparison.ipynb).
-- [Fresh 400-epoch clean analysis](analysis/06_pca_htru_noiseless_epochs_400.ipynb).
-- [Historical PCA pilot](analysis/06_pilot_pca_htru.ipynb), [Iris](analysis/06_iris_exploration.ipynb), [HTRU2 continuation](analysis/06_extended_epoch_investigation.ipynb), and [overfitting screen](analysis/05_overfitting_exploration.ipynb).
+- [Final noiseless baselines](analysis/final_results/noise_baselines.ipynb): clean learning curves, predictive performance, gradients, updates, and fresh-400 sensitivity.
+- [Final generalisation results](analysis/final_results/generalisation.ipynb): paired strength responses, partition and checkpoint sensitivity, minority-class metrics, and descriptive test results.
+- [Final trainability results](analysis/final_results/trainability.ipynb): gradients, Adam updates, parameter motion, learning progress, and their relationship to fit.
+- [Fresh 400-epoch clean analysis](analysis/06_pca_htru_noiseless_epochs_400.ipynb) and historical [PCA pilot](analysis/06_pilot_pca_htru.ipynb), [Iris](analysis/06_iris_exploration.ipynb), [HTRU2 continuation](analysis/06_extended_epoch_investigation.ipynb), and [overfitting screen](analysis/05_overfitting_exploration.ipynb).
 
-Notebooks read saved results without training. Optional test-trajectory reconstruction performs predictions and writes caches; CSV exports are opt-in. Current strength notebooks default to test trajectories disabled, while the matched comparison and fresh-400 notebook show saved selected-state test metrics by default. The original PCA notebook enables clean test trajectories. These results are descriptive and never select checkpoints.
+The final notebooks share `analysis/final_results/_shared.py` and `_presentation.py`. They load and validate saved results, require all sixteen strengths and five partitions plus the fresh-400 collection, and fail on missing or incompatible inputs rather than silently changing the sample. Their analysis caches and exported tables and figures are stored under `outputs/final_results/`; they do not train models or modify source results. Run them from the repository with the project environment and complete local results available. The raw HTRU2 CSV is also required. Older exploratory notebooks may reconstruct predictions or write caches; their outputs are descriptive and do not select checkpoints.
 
-The matched comparison validates scientific settings/data, keeps only fully matched model keys across active strengths, checks paired initialisation, verifies equivalent clean references, and counts each reference once. It averages initialisations within partitions before averaging partition means equally. Plot bands are descriptive sample standard deviations across partition means, not confidence intervals. Missing collections can reduce the matched set; inspect availability/key tables before interpreting changes in means.
+The paired analyses compare matched model keys and count equivalent clean references once. They average initialisations within partitions before averaging partition means equally; descriptive variation across partition means is not a confidence interval. Inspect the coverage and denominators before interpreting results.
 
 Use validation MSE, AP, balanced accuracy, recall, precision, and confusion counts together. Test results have been inspected during this exploratory research; they are not untouched confirmation for subsequent tuning. Five overlapping partitions remain one source dataset. Strong AD can also impose readout bias: at strength 0.5 its final channel constrains the noisy Z score to `[0,1]`, forcing positive predictions at the historical zero threshold. That failure alone does not establish vanishing-gradient optimisation failure.
 
@@ -185,7 +185,7 @@ Atomic writes reduce partial-file risk. Fingerprints and artefact validation rej
 
 Validated reference reuse makes self-contained copies and reports zero new simulation time. Inherited timing/gradient histories are historical source measurements, not additional compute or replication. Noisy/clean runtime comparisons also include different simulation/differentiation paths. Analyses show reported and approximate suspension-adjusted timings separately without editing source measurements.
 
-Generated arrays/results, caches, `outputs/`, and local `next-work/` are excluded from version control. Git/environment metadata support provenance, but final reproduction also needs the local collected artefacts or compatible reruns. See [methodology.md](methodology.md) for artefact definitions, timing boundaries, and recovery details.
+Generated arrays/results, caches, `outputs/`, and local `next-work/` are excluded from version control. Git/environment metadata support provenance, but final reproduction also needs the local collected artefacts or compatible reruns. The runner and continuation guides in `docs/` provide further persistence and provenance details.
 
 ## Setup and supporting commands
 
@@ -219,16 +219,15 @@ Run verification explicitly when needed:
 python -m pytest
 ```
 
-Tests cover data, metrics, circuits, models, training, persistence, continuation/recovery, PCA leakage controls, discovery/filtering, reference reuse, ETA behaviour, and notebook fixtures. Some historical tests/callers predate the trainer refactor; no new full-suite pass is claimed by this documentation update. `tests/test_noise.py` is empty; noise-related coverage lives elsewhere.
+Tests cover data, metrics, circuits, models, training, persistence, continuation/recovery, PCA leakage controls, discovery/filtering, reference reuse, ETA behaviour, and notebook fixtures. Some historical tests/callers predate the trainer refactor; no new full-suite pass is claimed by this documentation update. Noise-related coverage also lives in the quantum component and workflow tests.
 
 ## Repository map and further documentation
 
 ```text
 Quantum-NIR/
-|-- methodology.md              # Comprehensive thesis methodology reference
 |-- README.md                   # Overview, status, and operating guide
 |-- analysis/                   # EDA, historical studies, fresh-400 analysis
-|   `-- strengths/              # Sixteen strength notebooks and matched comparison
+|   `-- final_results/          # Thesis notebooks and shared analysis helpers
 |-- configs/
 |   |-- datasets/               # Original dataset pipeline settings
 |   |-- models/                 # VQC architecture settings
@@ -249,6 +248,6 @@ Quantum-NIR/
 `-- requirements-lock.txt
 ```
 
-Detailed records: [PCA pilot decisions](docs/06_pilot_pca_htru_decisions.md), [strength-0.01 interpretation](docs/06_pca_htru_noise_0p01_interpretation.md), [sweep runner](docs/06_pca_htru_noise_sweep_runner.md), [strength analysis](docs/06_pca_htru_strength_analysis.md), and [noiseless continuation capability](docs/06_pca_htru_noiseless_continuation.md). These include historical decisions; the dated status and fresh-versus-continuation distinction above supersede older pending-work/provenance descriptions.
+Detailed records: [strength-0.01 interpretation](docs/06_pca_htru_noise_0p01_interpretation.md), [sweep runner](docs/06_pca_htru_noise_sweep_runner.md), [strength analysis](docs/06_pca_htru_strength_analysis.md), and [noiseless continuation capability](docs/06_pca_htru_noiseless_continuation.md). These include historical decisions; the dated status and fresh-versus-continuation distinction above supersede older pending-work/provenance descriptions.
 
-Remaining work includes collecting the missing local strength-0.1 partition, finalising matched interpretation, and independent confirmation of any chosen protocol. A local 20 October proposal outlines layer-wise gradient/depth diagnostics to distinguish strong-noise degradation, readout bias, and possible gradient suppression; it is proposed work, not an established barren-plateau study. QCNNs, systematic input shifts, broader placement comparisons, and final architecture comparisons remain possible extensions.
+Further work includes independent confirmation of any chosen protocol. The trainability notebook examines gradient and update diagnostics; these observations alone do not establish a barren plateau. QCNNs, systematic input shifts, broader placement comparisons, and final architecture comparisons remain possible extensions.
